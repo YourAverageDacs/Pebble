@@ -4,7 +4,6 @@
 // CardsActivity.cpp, after PebbleHome.inc.
 
 namespace {
-constexpr int kBubbleScreen = 14;
 constexpr float kBubbleSize = 124.f;
 
 // Where a bubble sits on its screen: rows of 5, 4, 5.

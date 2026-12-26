@@ -697,6 +697,7 @@ private:
     bool aero() const;
     bool ownStyle() const; // any of the three above
     int bubbleLead() const;
+    static constexpr int kBubbleScreen = 14; // bubbles to a screen
     void drawStyleSky(nxui::Renderer& r);
     bool styleRect(int index, nxui::Rect& card, float& chosen);
     void drawStyleCards(nxui::Renderer& r);
