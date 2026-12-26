@@ -13,6 +13,22 @@ void pebbleGlass(nxui::Renderer& r, const nxui::Rect& rect, float radius, float 
 }
 
 bool CardsActivity::pebble() const { return m_settings.style == 5 && !m_settings.gameStyle; }
+bool CardsActivity::pebbleGrid() const { return pebble() && m_settings.layout == 1; }
+
+namespace {
+// A steady "random" number for one bubble, 0..1.
+float pebbleSeed(int index, float k) {
+    const float v = static_cast<float>(index + 1) * 0.6180339f * k;
+    return v - std::floor(v);
+}
+// A frosted blue pane, lighter in its upper half.
+void aeroPane(nxui::Renderer& r, const nxui::Rect& b, float radius, float a) {
+    r.drawRoundedRect({b.x, b.y + 4.f, b.width, b.height}, nxui::Color(0.f, 0.08f, 0.2f, 0.25f * a), radius);
+    r.drawRoundedRect(b, nxui::Color(0.45f, 0.66f, 0.88f, 0.72f * a), radius);
+    r.drawRoundedRect({b.x + 2.f, b.y + 2.f, b.width - 4.f, b.height * 0.46f}, nxui::Color(1.f, 1.f, 1.f, 0.42f * a), radius * 0.8f);
+    r.drawRoundedRectOutline(b, nxui::Color(1.f, 1.f, 1.f, 0.85f * a), radius, 1.5f);
+}
+}
 
 void CardsActivity::drawPebbleSky(nxui::Renderer& r) {
     r.drawGradientRect({0.f, 0.f, 1280.f, 420.f}, nxui::Color(0.18f, 0.66f, 0.92f, 1.f), nxui::Color(0.91f, 0.99f, 1.f, 1.f));
@@ -35,22 +51,35 @@ void CardsActivity::drawPebbleSky(nxui::Renderer& r) {
 }
 
 bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen) {
-    // The row holds still while the choice moves across it, then follows.
-    const float last = std::max(0.f, static_cast<float>(games().size()) - 5.f);
-    const float first = std::clamp(m_scroll - 2.f, 0.f, last);
-    const float slot = static_cast<float>(index) - first;
-    // A new page: the bubbles float in one after another, overshoot and wobble to rest.
-    const float since = m_time - m_pebblePageAt - 0.06f * std::clamp(slot, 0.f, 5.f);
-    const float k = m_settings.motion ? clamp01(since / 0.75f) : 1.f;
+    const bool grid = pebbleGrid();
+    float x = 0.f, y = 0.f, size = kPebbleSize, slot = 0.f;
+    if (grid) { // nine to a screen: five over four
+        if (index / 9 != sel() / 9) return false;
+        const int at = index % 9;
+        size = 206.f;
+        slot = static_cast<float>(at < 5 ? at : at - 5);
+        x = (at < 5 ? 65.f : 183.f) + slot * 236.f;
+        y = at < 5 ? 118.f : 358.f;
+    } else { // the row holds still while the choice moves across it, then follows
+        const float last = std::max(0.f, static_cast<float>(games().size()) - 5.f);
+        const float first = std::clamp(m_scroll - 2.f, 0.f, last);
+        const float trail = std::clamp(m_follow[static_cast<size_t>(index) % m_follow.size()] - 2.f, 0.f, last);
+        slot = static_cast<float>(index) - first;
+        x = kPebbleLeft + (static_cast<float>(index) - (m_settings.motion ? trail : first)) * kPebblePitch;
+        y = index % 2 ? 290.f : 164.f;
+    }
+    // A new page: every bubble has its own start, speed, path and wobble.
+    const float delay = 0.04f * std::clamp(slot, 0.f, 5.f) + 0.18f * pebbleSeed(index, 1.f);
+    const float length = 0.55f + 0.45f * pebbleSeed(index, 7.3f);
+    const float k = m_settings.motion ? clamp01((m_time - m_pebblePageAt - delay) / length) : 1.f;
     const float away = 1.f - easeOutBack(k);
-    const float x = kPebbleLeft + slot * kPebblePitch + away * 260.f * static_cast<float>(m_pageDir);
-    if (x > 1290.f || x + kPebbleSize < -10.f) return false;
-    chosen = clamp01(1.f - std::abs(static_cast<float>(index) - m_scroll));
-    const float bob = m_settings.motion ? 7.f * std::sin(m_decoTime * 1.85f - 0.9f * static_cast<float>(index)) : 0.f;
-    const float drift = away * (index % 2 ? 70.f : -70.f);
-    const float wobble = 0.12f * std::sin(k * 9.42478f) * (1.f - k);
-    const float y = (index % 2 ? 290.f : 164.f) + bob + drift + 60.f * (1.f - easeOut(m_intro));
-    card = scaled({x, y, kPebbleSize, kPebbleSize}, 1.f + 0.07f * chosen + wobble);
+    x += away * (180.f + 220.f * pebbleSeed(index, 3.7f)) * static_cast<float>(m_pageDir);
+    y += away * 200.f * (pebbleSeed(index, 5.1f) - 0.5f);
+    if (x > 1290.f || x + size < -10.f) return false;
+    chosen = clamp01(1.f - std::abs(static_cast<float>(index) - (grid ? static_cast<float>(sel()) : m_scroll)));
+    const float bob = m_settings.motion ? 7.f * std::sin(m_decoTime * (1.5f + 0.7f * pebbleSeed(index, 2.9f)) - 0.9f * static_cast<float>(index)) : 0.f;
+    const float wobble = 0.14f * std::sin(k * (8.f + 5.f * pebbleSeed(index, 4.3f))) * (1.f - k);
+    card = scaled({x, y + bob + 60.f * (1.f - easeOut(m_intro)), size, size}, 1.f + 0.07f * chosen + wobble);
     return true;
 }
 
@@ -76,6 +105,17 @@ void CardsActivity::drawBubble(nxui::Renderer& r, const Game& g, const nxui::Rec
 void CardsActivity::drawPebbles(nxui::Renderer& r) {
     auto& page = games();
     const float making = othersAlpha();
+    const float dt = std::clamp(m_time - m_followAt, 0.f, 0.1f);
+    m_followAt = m_time;
+    for (size_t j = 0; j < m_follow.size(); ++j) {
+        if (std::abs(m_follow[j] - m_scroll) > 3.f) m_follow[j] = m_scroll;
+        m_follow[j] += (m_scroll - m_follow[j]) * std::min(1.f, dt * (8.f + 12.f * pebbleSeed(static_cast<int>(j), 1.7f)));
+    }
+    if (pebbleGrid() && sel() / 9 != m_gridPage) { // another screenful: they float in again
+        m_pageDir = sel() / 9 > m_gridPage ? 1 : -1;
+        m_gridPage = sel() / 9;
+        m_pebblePageAt = m_time;
+    }
     for (int i = 0; i < static_cast<int>(page.size()); ++i) {
         if (m_leaving && i == m_leaveIndex) continue; // drawn by drawPebbleLaunch
         nxui::Rect b;
@@ -93,6 +133,7 @@ void CardsActivity::drawPebbles(nxui::Renderer& r) {
 void CardsActivity::drawPebblePanel(nxui::Renderer& r, float a) {
     const Game* g = current();
     if (!g || a <= 0.01f) return;
+    if (pebbleGrid()) return drawPebbleName(r, a);
     const nxui::Rect bar{40.f, 588.f, 1200.f, 104.f};
     pebbleGlass(r, bar, 28.f, a);
     const nxui::Color ink(0.02f, 0.23f, 0.33f, a);
@@ -122,24 +163,78 @@ void CardsActivity::drawPebblePanel(nxui::Renderer& r, float a) {
     column(1220.f, "LAST PLAYED", fit(m_fBody, when, 230.f));
 }
 
-// Opening: the bubble floats to the middle, swells, and pops into rings of water.
+// Opening: the pebble floats to the middle, flips over, then its glass back fills the screen.
 void CardsActivity::drawPebbleLaunch(nxui::Renderer& r) {
     const float t = clamp01(m_leaveT);
     const Game* g = m_leaveIndex >= 0 && m_leaveIndex < static_cast<int>(games().size()) ? &games()[(size_t)m_leaveIndex] : nullptr;
     if (g) {
-        const float go = easeInOut(t / 0.45f), pop = smoothstep(0.45f, 0.6f, t);
+        const float go = easeInOut(t / 0.35f);
         const nxui::Rect middle{640.f - 150.f, 360.f - 150.f, 300.f, 300.f};
-        if (pop < 1.f)
-            drawBubble(r, *g, scaled(lerpRect(m_leaveFrom, middle, go), 1.f + 0.35f * pop), 1.f - pop);
-        for (int i = 0; i < 3; ++i) {
-            const float k = clamp01((t - 0.48f - 0.08f * static_cast<float>(i)) / 0.4f);
-            if (k <= 0.f || k >= 1.f) continue;
-            const float d = 300.f + 900.f * easeOut(k);
-            r.drawRoundedRectOutline({640.f - d * 0.5f, 360.f - d * 0.5f, d, d}, nxui::Color(1.f, 1.f, 1.f, 0.8f * (1.f - k)), d * 0.5f, 5.f);
-        }
+        const nxui::Rect at = lerpRect(m_leaveFrom, middle, go);
+        const float turn = easeInOut((t - 0.3f) / 0.42f) * 9.42478f; // one and a half turns: it ends on its back
+        const float face = std::cos(turn);
+        const float grow = smoothstep(0.7f, 0.92f, t);
+        const float w = std::max(10.f, at.width * std::abs(face)) + grow * 1400.f, hgt = at.height + grow * 1100.f;
+        const nxui::Vec2 mid{at.x + at.width * 0.5f, at.y + at.height * 0.5f};
+        const nxui::Rect side{mid.x - w * 0.5f, mid.y - hgt * 0.5f, w, hgt};
+        const float radius = std::min(w, hgt) * 0.5f;
+        r.drawRoundedRect({side.x - 3.f, side.y - 3.f, side.width + 6.f, side.height + 6.f}, nxui::Color(1.f, 1.f, 1.f, 0.9f), radius + 3.f);
+        auto it = m_art.find(g->id);
+        const nxui::Texture* tex = it != m_art.end() && it->second.card && it->second.card->valid() ? it->second.card.get() : nullptr;
+        r.drawRoundedRect(side, face >= 0.f ? nxui::Color(0.21f, 0.82f, 0.73f, 1.f) : nxui::Color(0.66f, 0.89f, 0.98f, 1.f), radius);
+        if (face >= 0.f && tex)
+            drawCover(r, tex, side, radius, kWhite, it->second.kind == ArtKind::Box ? 0.125f : 0.f, 0.f);
+        r.drawRoundedRect({side.x + side.width * 0.18f, side.y + 10.f, side.width * 0.64f, side.height * 0.24f},
+                          nxui::Color(1.f, 1.f, 1.f, 0.4f), std::min(side.width * 0.32f, side.height * 0.12f));
     }
-    const float black = m_left ? 1.f : smoothstep(0.75f, 1.f, t);
+    const float black = m_left ? 1.f : smoothstep(0.82f, 1.f, t);
     if (black > 0.f) r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, black));
+}
+
+void CardsActivity::drawPebbleName(nxui::Renderer& r, float a) {
+    const Game* g = current();
+    if (!g) return;
+    const std::string name = fit(m_fTitle, g->name, 700.f);
+    const float w = measured(m_fTitle, name).x + 64.f;
+    const nxui::Rect label{640.f - w * 0.5f, 624.f, w, 60.f};
+    aeroPane(r, label, 30.f, a);
+    textMid(r, m_fTitle, name, label.x + 32.f, label.y + 30.f, nxui::Color(0.02f, 0.15f, 0.28f, a));
+}
+
+// The top bar: category, the time and battery, music and settings, on a glass strip.
+void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
+    if (a <= 0.001f) return;
+    r.drawGradientRect({0.f, 0.f, 1280.f, 90.f}, nxui::Color(0.78f, 0.89f, 0.98f, 0.66f * a), nxui::Color(0.32f, 0.53f, 0.78f, 0.62f * a));
+    r.drawRect({0.f, 0.f, 1280.f, 40.f}, nxui::Color(1.f, 1.f, 1.f, 0.22f * a));
+    r.drawRect({0.f, 89.f, 1280.f, 1.5f}, nxui::Color(1.f, 1.f, 1.f, 0.85f * a));
+    r.drawRect({0.f, 90.5f, 1280.f, 2.f}, nxui::Color(0.02f, 0.16f, 0.32f, 0.35f * a));
+    const nxui::Color ink(0.02f, 0.15f, 0.28f, a);
+    const bool top = m_zone == Zone::Top;
+    auto focus = [&](const nxui::Rect& b, int which, float radius) {
+        if (top && m_topSel == which)
+            r.drawRoundedRectOutline({b.x - 5.f, b.y - 5.f, b.width + 10.f, b.height + 10.f}, accent(a), radius + 5.f, 3.f);
+    };
+    const nxui::Rect category{24.f, 19.f, 232.f, 52.f};
+    aeroPane(r, category, 14.f, a);
+    const std::string name = fit(m_fPill, pageName(m_page), 200.f);
+    textMid(r, m_fPill, name, category.x + (category.width - measured(m_fPill, name).x) * 0.5f, 45.f, ink);
+    focus(category, kTopSort, 14.f);
+
+    const float wClock = measured(m_fPill, m_clock).x, wBattery = measured(m_fPill, m_battery).x;
+    const nxui::Rect status{1096.f - (wClock + wBattery + 108.f), 19.f, wClock + wBattery + 108.f, 52.f};
+    aeroPane(r, status, 14.f, a);
+    textMid(r, m_fPill, m_clock, status.x + 18.f, 45.f, ink);
+    switchu::battery_drawing::drawBattery(r, {status.x + 36.f + wClock, 34.f, 42.f, 22.f},
+                                          m_battery.empty() ? -1 : std::atoi(m_battery.c_str()), m_charging, a);
+    textMid(r, m_fPill, m_battery, status.x + 90.f + wClock, 45.f, ink);
+
+    for (int which : {kTopMusic, kTopGear}) {
+        const float cx = topX(which);
+        const nxui::Rect b{cx - 30.f, 15.f, 60.f, 60.f};
+        aeroPane(r, b, 30.f, a);
+        icon(r, which == kTopMusic ? "music" : "gear", cx, 45.f, 32.f, ink);
+        focus(b, which, 30.f);
+    }
 }
 
 // ---------------------------------------------------------------- animated (GIF) wallpapers

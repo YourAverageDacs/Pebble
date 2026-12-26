@@ -685,6 +685,12 @@ private:
     void drawTopBar(nxui::Renderer& r, float a);
     void drawCards(nxui::Renderer& r);
     float m_pebblePageAt = -10.f; // when the page last changed
+    int m_gridPage = 0;             // Grid layout: the screenful shown
+    std::array<float, 12> m_follow{}; // each bubble trails the row at its own pace
+    float m_followAt = 0.f;
+    bool pebbleGrid() const;        // Settings > Look > Layout > Grid, in the Pebble style
+    void drawPebbleTop(nxui::Renderer& r, float a);
+    void drawPebbleName(nxui::Renderer& r, float a);
     bool pebble() const; // Settings > Look > Style > Pebble (PebbleHome.inc)
     bool pebbleRect(int index, nxui::Rect& card, float& chosen);
     void drawPebbleSky(nxui::Renderer& r);

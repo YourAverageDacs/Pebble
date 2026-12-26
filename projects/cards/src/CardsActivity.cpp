@@ -2057,8 +2057,10 @@ void CardsActivity::goToPage(int page, int dir) {
     m_pageDir = dir > 0 ? 1 : -1;
     m_pageIn = m_settings.motion ? 0.f : 1.f;
     m_pebblePageAt = m_time;
+    m_gridPage = sel() / 9;
     m_detailIn = m_pageIn;
     m_scroll = static_cast<float>(sel());
+    m_follow.fill(m_scroll);
     m_zone = Zone::Cards;
     m_audio.play("tab_transition");
     m_bgPrevId = m_bgId; // the new page's art fades in over the old
@@ -8604,12 +8606,12 @@ void CardsActivity::buildSettings() {
             m_settings.deckPlay = m_settings.deckPlay == 1 ? 0 : 1;
             save();
         }, "SmokeNX: A starts the game, or opens its page with a big Play button"));
-    look.rows.push_back(choice("Layout", [this]() { return std::string(halo() ? "Halo" : "Default"); },
+    look.rows.push_back(choice("Layout", [this]() { return std::string(pebble() ? (pebbleGrid() ? "Grid" : "Classic") : halo() ? "Halo" : "Default"); },
         [this, save](int) {
-            m_settings.layout = halo() ? 0 : 1;
+            m_settings.layout = m_settings.layout == 1 ? 0 : 1;
             applyLayout(m3(), halo(), m_settings.gameStyle, steam());
             save();
-        }, "Halo: the chosen game in the middle, the others either side"));
+        }, "Halo: chosen game in the middle. In Pebble: Classic row or Grid"));
     look.rows.push_back(choice("Game style", [this]() { return std::string(kGameStyleNames[std::clamp(m_settings.gameStyle, 0, 4)]); },
         [this, save](int d) {
             m_settings.gameStyle = (m_settings.gameStyle + d + 5) % 5;
@@ -8656,7 +8658,7 @@ void CardsActivity::buildSettings() {
             const int part = bit;
             items.push_back(toggle(name, [this, part]() { return !(m_settings.hide & part); }, [this, save, part]() {
                 m_settings.hide ^= part;
-                if (topHidden(m_topSel)) m_topSel = kTopMenu; // (not left on one that's gone)
+                if (topHidden(m_topSel)) m_topSel = pebble() ? kTopSort : kTopMenu; // (not left on one that's gone)
                 if (m_bottomSel == 2 && (m_settings.hide & kHideGrid)) m_bottomSel = 0;
                 save();
             }));
@@ -10520,7 +10522,8 @@ void CardsActivity::activateTop(int index) {
         case kTopMenu: openDots(); break;
         case kTopDiscord: openDiscord(); break;
         case kTopSort:
-            if (m_page == kGames) {
+            if (pebble()) switchPage(1); // the category button
+            else if (m_page == kGames) {
                 int at = 0;
                 for (int i = 0; i < 4; ++i)
                     if (kSortCycle[i] == m_settings.sort) at = i;
@@ -11005,7 +11008,7 @@ bool CardsActivity::handleTouch() {
     }
 
     if (in.touchDown()) {
-        m_touchOnCards = m3() ? !m_railWant && y > 140.f && y < 526.f && x > 112.f : steam() ? y > 350.f && y < 664.f : y > 100.f && y < 490.f;
+        m_touchOnCards = pebble() ? y > 95.f && y < (pebbleGrid() ? 600.f : 570.f) : m3() ? !m_railWant && y > 140.f && y < 526.f && x > 112.f : steam() ? y > 350.f && y < 664.f : y > 100.f && y < 490.f;
         m_touchScroll = m_scroll;
         m_dragging = false;
     }
@@ -11013,7 +11016,7 @@ bool CardsActivity::handleTouch() {
     if (in.isTouching() && m_touchOnCards) {
         const float dx = x - in.touchStartX();
         if (!m_dragging && std::abs(dx) > 14.f) m_dragging = true;
-        if (m_dragging && !games().empty()) {
+        if (m_dragging && !games().empty() && !pebbleGrid()) {
             const float last = static_cast<float>(games().size() - 1);
             m_scroll = std::clamp(m_touchScroll - dx / kCardPitch, -0.35f, last + 0.35f);
             const int near = std::clamp(static_cast<int>(std::lround(m_scroll)), 0, static_cast<int>(last));
@@ -11024,10 +11027,21 @@ bool CardsActivity::handleTouch() {
     if (!in.touchUp()) return false;
     if (m_dragging) { // let go: it settles on the nearest card
         m_dragging = false;
+        const float swipe = x - in.touchStartX();
+        if (pebbleGrid() && std::abs(swipe) > 80.f) select((sel() / 9 + (swipe < 0.f ? 1 : -1)) * 9);
         return true;
     }
 
     // A tap.
+    if (pebble() && y <= 95.f) {
+        for (int which : {kTopSort, kTopMusic, kTopGear}) {
+            if (std::abs(x - topX(which)) > (which == kTopSort ? 120.f : 38.f)) continue;
+            m_zone = Zone::Top;
+            m_topSel = which;
+            activateTop(which);
+        }
+        return true;
+    }
     if (m_touchOnCards) {
         for (int i = 0; i < static_cast<int>(games().size()); ++i) {
             nxui::Rect card;
@@ -12251,8 +12265,20 @@ void CardsActivity::onUpdate(float dt) {
                 m_bottomSel = next;
             }
         }
-        if (upDown && m_zone != Zone::Top) {
+        bool inGrid = false;
+        if (pebbleGrid() && m_zone == Zone::Cards && !games().empty()) {
+            const int at = sel(), slot = at % 9, base = at - slot, n = static_cast<int>(games().size());
+            if (downDown && slot < 5 && base + 5 < n) {
+                select(std::min(base + 5 + std::min(slot, 3), n - 1));
+                inGrid = true;
+            } else if (upDown && slot >= 5) {
+                select(base + slot - 5);
+                inGrid = true;
+            }
+        }
+        if (upDown && !inGrid && m_zone != Zone::Top) {
             m_zone = m_zone == Zone::Bottom ? Zone::Cards : Zone::Top;
+            if (m_zone == Zone::Top && topHidden(m_topSel)) m_topSel = kTopSort;
             m_audio.play("navigation");
         }
         if (downDown && m_zone != Zone::Bottom && !((steam() || pebble()) && m_zone == Zone::Cards)) { // (SteamOS: no panel under the row)
@@ -12707,12 +12733,14 @@ void CardsActivity::drawBackground(nxui::Renderer& r) {
 }
 
 bool CardsActivity::topHidden(int which) const {
+    if (pebble()) return which != kTopSort && which != kTopMusic && which != kTopGear; // category, music, settings
     const int h = m_settings.hide;
     return (which == kTopDiscord && (h & kHideDiscord)) || (which == kTopSort && (h & kHideSort)) || (which == kTopBell && (h & kHideBell))
         || (which == kTopMusic && (h & kHideMusic)) || (which == kTopPower && (h & kHidePower)) || (which == kTopMore && !steam());
 }
 
 float CardsActivity::topX(int which) const {
+    if (pebble()) return which == kTopSort ? 140.f : which == kTopMusic ? 1148.f : 1228.f;
     if (steam()) // (drawTopBarSteam)
         return which == kTopMenu ? 36.f : which == kTopBell ? m_steamBellX : m_steamTopX[which];
     float x = kMenuX; // left: menu, Discord, sort
@@ -12735,6 +12763,7 @@ float CardsActivity::topX(int which) const {
 }
 
 void CardsActivity::drawTopBar(nxui::Renderer& r, float a) {
+    if (pebble()) return drawPebbleTop(r, a);
     if (m3()) return drawTopBarM3(r, a);
     if (steam()) return drawTopBarSteam(r, a);
     if (a <= 0.001f) return;
