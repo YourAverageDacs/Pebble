@@ -128,3 +128,120 @@ void CardsActivity::drawPebbleLaunch(nxui::Renderer& r) {
     const float black = m_left ? 1.f : smoothstep(0.75f, 1.f, t);
     if (black > 0.f) r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, black));
 }
+
+// ---------------------------------------------------------------- animated (GIF) wallpapers
+
+namespace {
+constexpr size_t kAnimFrames = 32;          // kept frames (longer ones are thinned out)
+constexpr int kAnimWidth = 640;             // and their width, to fit HOME's memory
+constexpr size_t kAnimDecodeLimit = 80u << 20;
+
+// How many pictures a GIF holds, read from its blocks without decoding them.
+size_t gifFrameCount(const std::vector<std::uint8_t>& d) {
+    if (d.size() < 14 || std::memcmp(d.data(), "GIF8", 4) != 0) return 0;
+    size_t i = 13, frames = 0;
+    if (d[10] & 0x80) i += static_cast<size_t>(3) << ((d[10] & 7) + 1);
+    auto skipBlocks = [&]() {
+        while (i < d.size() && d[i]) i += static_cast<size_t>(d[i]) + 1;
+        ++i;
+    };
+    while (i < d.size()) {
+        const std::uint8_t kind = d[i++];
+        if (kind == 0x21) {
+            ++i;
+            skipBlocks();
+        } else if (kind == 0x2C && i + 9 <= d.size()) {
+            const std::uint8_t flags = d[i + 8];
+            i += 9;
+            if (flags & 0x80) i += static_cast<size_t>(3) << ((flags & 7) + 1);
+            ++i;
+            skipBlocks();
+            ++frames;
+        } else {
+            break;
+        }
+    }
+    return frames;
+}
+}
+
+void CardsActivity::loadAnimation() {
+    if (m_animJob.valid()) m_animJob.wait();
+    m_animJob = {};
+    if (!m_animTex.empty()) app().gpu().waitIdle(); // one may still be drawing
+    m_animTex.clear();
+    m_animPending = {};
+    const std::string path = m_settings.wallpaper;
+    if (lower(std::filesystem::path(path).extension().string()) != ".gif") return;
+    m_animJob = std::async(std::launch::async, [path]() {
+        offScreenCore();
+        Anim out;
+        try {
+            std::ifstream in(path, std::ios::binary | std::ios::ate);
+            const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : 0;
+            if (size <= 0 || size > (32 << 20)) return out;
+            std::vector<std::uint8_t> data(static_cast<size_t>(size));
+            in.seekg(0);
+            if (!in.read(reinterpret_cast<char*>(data.data()), size)) return out;
+            int w = 0, h = 0, n = 0, ch = 0;
+            const size_t count = gifFrameCount(data);
+            if (count < 2 || !stbi_info_from_memory(data.data(), static_cast<int>(data.size()), &w, &h, &ch)) return out;
+            if (w <= 0 || h <= 0 || static_cast<size_t>(w) * h * 4 > kAnimDecodeLimit / count) return out; // too big: stays still
+            int* delays = nullptr;
+            const std::unique_ptr<stbi_uc, void (*)(void*)> all(
+                stbi_load_gif_from_memory(data.data(), static_cast<int>(data.size()), &delays, &w, &h, &n, &ch, 4), stbi_image_free);
+            const std::unique_ptr<int, void (*)(void*)> times(delays, stbi_image_free);
+            if (!all || !times || n < 2) return out;
+            const int step = static_cast<int>((static_cast<size_t>(n) + kAnimFrames - 1) / kAnimFrames);
+            float end = 0.f;
+            for (int i = 0; i < n; i += step) {
+                const stbi_uc* src = all.get() + static_cast<size_t>(w) * h * 4 * i;
+                Pixels px;
+                int fw = w, fh = h;
+                if (fw > kAnimWidth) px.rgba = scaledDown(src, fw, fh, kAnimWidth);
+                else px.rgba.assign(src, src + static_cast<size_t>(fw) * fh * 4);
+                px.w = fw;
+                px.h = fh;
+                for (int j = i; j < std::min(n, i + step); ++j) end += delays[j] > 10 ? static_cast<float>(delays[j]) / 1000.f : 0.1f;
+                out.frames.push_back(std::move(px));
+                out.ends.push_back(end);
+            }
+        } catch (const std::bad_alloc&) {
+            out = {};
+        }
+        return out;
+    });
+}
+
+// One frame is uploaded at a time, so loading never stalls the screen.
+void CardsActivity::updateAnimation() {
+    if (m_animJob.valid() && m_animJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) m_animPending = m_animJob.get();
+    const size_t at = m_animTex.size();
+    if (at >= m_animPending.frames.size()) return;
+    Pixels& px = m_animPending.frames[at];
+    auto tex = std::make_unique<nxui::Texture>();
+    if (!tex->loadFromPixels(app().gpu(), app().renderer(), px.rgba.data(), px.w, px.h)) { // no room: the still picture stays
+        app().gpu().waitIdle();
+        m_animTex.clear();
+        m_animPending = {};
+        return;
+    }
+    m_animTex.push_back(std::move(tex));
+    std::vector<std::uint8_t>().swap(px.rgba);
+    pictureArrived();
+}
+
+bool CardsActivity::animating() const {
+    return m_settings.motion && m_animTex.size() > 1 && m_animTex.size() == m_animPending.frames.size();
+}
+
+// The wallpaper to draw now: the GIF's frame for this moment, else the still picture.
+const nxui::Texture* CardsActivity::wallFrame() const {
+    if (animating()) {
+        const float t = std::fmod(m_time, m_animPending.ends.back());
+        const size_t i = static_cast<size_t>(std::upper_bound(m_animPending.ends.begin(), m_animPending.ends.end(), t)
+                                             - m_animPending.ends.begin());
+        return m_animTex[std::min(i, m_animTex.size() - 1)].get();
+    }
+    return m_wallTex && m_wallTex->valid() ? m_wallTex.get() : nullptr;
+}

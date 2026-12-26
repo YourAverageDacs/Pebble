@@ -1128,6 +1128,7 @@ void CardsActivity::onDestroy() {
     if (m_sdTestJob.valid()) m_sdTestJob.wait(); // (it stops early: m_jobsStop)
     if (m_changesJob.valid()) m_changesJob.wait();
     if (m_avatarJob.valid()) m_avatarJob.wait();
+    if (m_animJob.valid()) m_animJob.wait();
     if (m_wallJob.valid()) m_wallJob.wait();
     if (m_lockJob.valid()) m_lockJob.wait();
     if (m_storageJob.valid()) m_storageJob.wait();
@@ -1201,6 +1202,7 @@ void CardsActivity::pictureArrived() {
 // a game, a picture fading in, a notice, the lock screen coming or going...
 bool CardsActivity::wantsFullRate() const {
     if (m_leaving || m_returnTex || m_moving || m_dragging || m_musicVolDrag) return true;
+    if (animating()) return true; // a GIF wallpaper
     if (m_wakeStart && m_wakePresentedFrames < 3) return true; // (LockFramePresented counts real frames)
     for (float v : {m_intro, m_pageIn, m_detailIn, m_sheen, m_menuIn, m_taskIn, m_logIn, m_pressT, m_bgFade,
                     m_sheetIn, m_sheetRowsIn, m_quickIn, m_powerIn, m_dotsIn, m_optIn, m_pickIn, m_musicIn,
@@ -1231,7 +1233,7 @@ bool CardsActivity::wantsFullRate() const {
 // Deep idle (only drawn on request, the decorations still) is not for what
 // changes by itself without saying so: a countdown, a scan, a transfer.
 bool CardsActivity::supportsDeepIdle() const {
-    if (m_btScanning || m_storageJob.valid() || m_sdTestJob.valid() || m_mtp.on()) return false;
+    if (animating() || m_btScanning || m_storageJob.valid() || m_sdTestJob.valid() || m_mtp.on()) return false;
 #ifdef SWITCHU_MENU
     if (m_update.load() == static_cast<int>(Update::Installing)) return false; // HomeNX's update: its bar
     if (m_pairing) return false;
@@ -3801,6 +3803,7 @@ void CardsActivity::renameCard(const Game& g) {
 
 // Settings > Look > Background: one picture behind everything, read on a thread.
 void CardsActivity::loadWallpaper() {
+    loadAnimation();
     const std::string path = m_settings.wallpaper;
     if (path.empty()) {
         if (m_wallTex) app().gpu().waitIdle(); // it may still be drawing
@@ -3885,7 +3888,7 @@ std::vector<std::string> ownPictures() {
     for (const char* dir : {"sdmc:/config/CardsNX/backgrounds", "sdmc:/switch/CardsNX/lockscreen"})
         for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
             const std::string ext = lower(e.path().extension().string());
-            if (e.is_regular_file(ec) && (ext == ".jpg" || ext == ".jpeg" || ext == ".png")) own.push_back(e.path().string());
+            if (e.is_regular_file(ec) && (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".gif")) own.push_back(e.path().string());
         }
     std::sort(own.begin(), own.end());
     return own;
@@ -11501,6 +11504,7 @@ void CardsActivity::onUpdate(float dt) {
     if (m_listJob.valid() && !m_moving && !m_leaving
         && m_listJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         takeLists(m_listJob.get());
+    updateAnimation();
     if (m_wallJob.valid() && m_wallJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         Pixels px = m_wallJob.get();
         if (m_wallTex) app().gpu().waitIdle(); // the old one may still be drawing
@@ -12630,8 +12634,8 @@ void CardsActivity::drawGameStyleBack(nxui::Renderer& r) {
 }
 
 void CardsActivity::drawBackground(nxui::Renderer& r) {
-    if (pebble() && !(m_wallTex && m_wallTex->valid())) { drawPebbleSky(r); return; }
-    if (pebble()) { drawCover(r, m_wallTex.get(), {0.f, 0.f, 1280.f, 720.f}, 0.f, kWhite); return; }
+    if (pebble() && !wallFrame()) { drawPebbleSky(r); return; }
+    if (pebble()) { drawCover(r, wallFrame(), {0.f, 0.f, 1280.f, 720.f}, 0.f, kWhite); return; }
     if (m_settings.gameStyle) {
         drawGameStyleBack(r);
         const int gs = m_settings.gameStyle;
@@ -12667,8 +12671,8 @@ void CardsActivity::drawBackground(nxui::Renderer& r) {
     const float zoom = (motion ? 1.06f + 0.03f * std::sin(m_decoTime * 0.11f) : 1.04f) + lean;
     const float panX = motion ? 0.25f * std::sin(m_decoTime * 0.07f) : 0.f;
     const float panY = motion ? 0.2f * std::cos(m_decoTime * 0.05f) : 0.f;
-    if (m_wallTex && m_wallTex->valid()) { // Settings > Look > Background: one picture for everything
-        drawCover(r, m_wallTex.get(), screen, 0.f, kWhite, 0.f, 0.f, zoom, panX, panY);
+    if (const nxui::Texture* wall = wallFrame()) { // Settings > Look > Background: one picture for everything
+        drawCover(r, wall, screen, 0.f, kWhite, 0.f, 0.f, zoom, panX, panY);
     } else {
         const auto pp = fitOf(m_bgPrevId, true), pc = fitOf(m_bgId, true); // (+ > Pictures > Fit)
         if (m_bgFade < 1.f)

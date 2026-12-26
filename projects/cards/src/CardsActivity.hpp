@@ -339,6 +339,15 @@ private:
     };
     std::unique_ptr<nxui::Texture> m_wallTex;
     std::future<Pixels> m_wallJob;
+    // A GIF as the wallpaper (PebbleHome.inc).
+    struct Anim { std::vector<Pixels> frames; std::vector<float> ends; };
+    std::future<Anim> m_animJob;
+    Anim m_animPending;
+    std::vector<std::unique_ptr<nxui::Texture>> m_animTex;
+    void loadAnimation();
+    void updateAnimation();
+    bool animating() const;
+    const nxui::Texture* wallFrame() const;
     // Settings > Customisation > Game style: HOME dressed as a game (its background downloaded from
     // Themezer the first time, into config/CardsNX/gamestyles; Persona's stars drawn here).
     std::unique_ptr<nxui::Texture> m_styleTex, m_logoTex; // (the logo: Splatoon's and Persona's, from SteamGridDB)
