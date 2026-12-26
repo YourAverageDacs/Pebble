@@ -2227,7 +2227,7 @@ void CardsActivity::updateGameCard(float dt) {
                 if (next.game.name.empty()) next.game.name = m_gameCard.game.name;
                 if (!next.icon.empty()) {
                     auto texture = std::make_unique<nxui::Texture>();
-                    if (texture->loadFromMemory(app().gpu(), app().renderer(), next.icon.data(), next.icon.size(), 64))
+                    if (texture->loadFromMemory(app().gpu(), app().renderer(), next.icon.data(), next.icon.size(), pebble() ? 160 : 64))
                         m_gameCardIcon = std::move(texture);
                     else m_gameCardIcon.reset();
                 } else if (next.game.id != m_gameCard.game.id) m_gameCardIcon.reset();

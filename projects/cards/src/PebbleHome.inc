@@ -2,7 +2,7 @@
 // sky and water, a frosted glass bar below. Included at the end of CardsActivity.cpp.
 
 namespace {
-constexpr float kPebbleSize = 214.f, kPebblePitch = 244.f, kPebbleLeft = 57.f;
+constexpr float kPebbleSize = 236.f, kPebblePitch = 250.f, kPebbleLeft = 22.f;
 
 void pebbleGlass(nxui::Renderer& r, const nxui::Rect& rect, float radius, float a) {
     r.drawRoundedRect({rect.x, rect.y + 8.f, rect.width, rect.height}, nxui::Color(0.01f, 0.16f, 0.24f, 0.28f * a), radius);
@@ -49,7 +49,7 @@ bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen) {
     const float bob = m_settings.motion ? 7.f * std::sin(m_decoTime * 1.85f - 0.9f * static_cast<float>(index)) : 0.f;
     const float drift = away * (index % 2 ? 70.f : -70.f);
     const float wobble = 0.12f * std::sin(k * 9.42478f) * (1.f - k);
-    const float y = (index % 2 ? 265.f : 195.f) + bob + drift + 60.f * (1.f - easeOut(m_intro));
+    const float y = (index % 2 ? 290.f : 164.f) + bob + drift + 60.f * (1.f - easeOut(m_intro));
     card = scaled({x, y, kPebbleSize, kPebbleSize}, 1.f + 0.07f * chosen + wobble);
     return true;
 }
@@ -97,16 +97,29 @@ void CardsActivity::drawPebblePanel(nxui::Renderer& r, float a) {
     pebbleGlass(r, bar, 28.f, a);
     const nxui::Color ink(0.02f, 0.23f, 0.33f, a);
     const float cy = bar.y + bar.height * 0.5f;
-    if (const nxui::Texture* icon = gameIconTexture())
-        r.drawTextureRounded(icon, {bar.x + 16.f, bar.y + 16.f, 72.f, 72.f}, 18.f, kWhite.withAlpha(a));
-    const std::string name = fit(m_fTitle, g->name, 600.f);
-    textMid(r, m_fTitle, name, bar.x + 110.f, cy, ink);
+    float nameX = bar.x + 24.f;
+    if (const nxui::Texture* icon = gameIconTexture()) {
+        const float aspect = icon->height() > 0 ? static_cast<float>(icon->width()) / static_cast<float>(icon->height()) : 1.f;
+        float h = bar.height - 10.f, w = h * aspect;
+        if (w > 240.f) { // a very wide logo: the width is the limit
+            w = 240.f;
+            h = w / aspect;
+        }
+        const nxui::Rect at{bar.x + 12.f, cy - h * 0.5f, w, h};
+        r.drawTextureRounded(icon, at, std::abs(aspect - 1.f) < 0.05f ? 14.f : 0.f, kWhite.withAlpha(a));
+        nameX = at.x + at.width + 18.f;
+    }
+    const std::string name = fit(m_fTitle, g->name, 760.f - nameX);
+    textMid(r, m_fTitle, name, nameX, cy, ink);
     auto column = [&](float right, const std::string& label, const std::string& value) {
         textMid(r, m_fBody, label, right - measured(m_fBody, label).x * 0.75f, cy - 18.f, ink, 0.75f);
         textMid(r, m_fBody, value, right - measured(m_fBody, value).x, cy + 14.f, ink);
     };
-    column(1010.f, "Total played", g->playSeconds ? playTime(g->playSeconds) : std::string("-"));
-    column(1212.f, "Last played", lastPlayed(g->lastPlayed));
+    std::string when = lastPlayed(g->lastPlayed);
+    const std::string said = "Last played "; // the heading says it already
+    if (when.rfind(said, 0) == 0) when.erase(0, said.size());
+    column(950.f, "TOTAL PLAYED", g->playSeconds ? playTime(g->playSeconds) : std::string("-"));
+    column(1220.f, "LAST PLAYED", fit(m_fBody, when, 230.f));
 }
 
 // Opening: the bubble floats to the middle, swells, and pops into rings of water.
