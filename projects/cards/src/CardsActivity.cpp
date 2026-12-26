@@ -4406,7 +4406,7 @@ const IntroKey kIntroKeys[] = {
     {"-", "Notifications"},
     {"HOME", "Back here from a game"},
 };
-const char* const kStyleNames[] = {"Default", "Material 3", "Soft", "Snow", "SmokeNX", "Pebble"}; // (SmokeNX: the Steam Deck-style look)
+const char* const kStyleNames[] = {"Default", "Material 3", "Soft", "Snow", "SmokeNX", "Pebble", "Bubble", "Aero Glass"}; // (SmokeNX: the Steam Deck-style look)
 const char* const kGameStyleNames[] = {"Off", "Mario Kart", "Splatoon", "Persona 5", "Zelda"};
 
 // One file out of a zip (a Themezer theme: its background, image.jpg).
@@ -4430,7 +4430,7 @@ bool unzipOne(const std::string& zip, const char* name, const std::string& out) 
     if (!ok) std::remove(out.c_str());
     return ok;
 }
-constexpr int kStyles = 6;
+constexpr int kStyles = 8;
 } // namespace
 
 std::vector<CardsActivity::IntroStep> CardsActivity::introSteps() const {
@@ -4559,6 +4559,26 @@ void CardsActivity::drawStylePreview(nxui::Renderer& r, const nxui::Rect& tile, 
         for (int i = 0; i < 4; ++i)
             r.drawCircle({tile.x + tile.width * (0.17f + 0.22f * static_cast<float>(i)), tile.y + tile.height * (i % 2 ? 0.52f : 0.38f)},
                          tile.width * 0.09f, nxui::Color(1.f, 1.f, 1.f, 0.85f * a), 32);
+        return;
+    }
+    if (style == 6) { // Bubble: blue water, rows of 5, 4, 5
+        r.drawRoundedRect(tile, nxui::Color(0.09f, 0.42f, 0.62f, a), 8.f);
+        for (int i = 0; i < 14; ++i) {
+            const int row = i < 5 ? 0 : i < 9 ? 1 : 2, col = i < 5 ? i : i < 9 ? i - 5 : i - 9;
+            r.drawCircle({tile.x + tile.width * (0.18f + 0.16f * static_cast<float>(col) + (row == 1 ? 0.08f : 0.f)),
+                          tile.y + tile.height * (0.3f + 0.22f * static_cast<float>(row))},
+                         tile.width * 0.047f, nxui::Color(1.f, 1.f, 1.f, 0.85f * a), 24);
+        }
+        return;
+    }
+    if (style == 7) { // Aero Glass: tiles on a floor
+        r.drawRoundedRect(tile, nxui::Color(0.02f, 0.27f, 0.36f, a), 8.f);
+        r.drawRect({tile.x, tile.y + tile.height * 0.68f, tile.width, 1.5f}, nxui::Color(0.7f, 1.f, 0.9f, 0.7f * a));
+        for (int i = -1; i <= 1; ++i) {
+            const float s = tile.width * (i ? 0.19f : 0.27f);
+            r.drawRoundedRect({tile.x + tile.width * (0.5f + 0.27f * static_cast<float>(i)) - s * 0.5f, tile.y + tile.height * 0.66f - s, s, s},
+                              nxui::Color(0.8f, 1.f, 0.95f, 0.85f * a), s * 0.16f);
+        }
         return;
     }
     const float k = tile.width / 1280.f;
@@ -8606,7 +8626,7 @@ void CardsActivity::buildSettings() {
             m_settings.deckPlay = m_settings.deckPlay == 1 ? 0 : 1;
             save();
         }, "SmokeNX: A starts the game, or opens its page with a big Play button"));
-    look.rows.push_back(choice("Layout", [this]() { return std::string(pebble() ? (pebbleGrid() ? "Grid" : "Classic") : halo() ? "Halo" : "Default"); },
+    look.rows.push_back(choice("Layout", [this]() { return std::string(bubble() || aero() ? "Fixed" : pebble() ? (pebbleGrid() ? "Grid" : "Classic") : halo() ? "Halo" : "Default"); },
         [this, save](int) {
             m_settings.layout = m_settings.layout == 1 ? 0 : 1;
             applyLayout(m3(), halo(), m_settings.gameStyle, steam());
@@ -8658,7 +8678,7 @@ void CardsActivity::buildSettings() {
             const int part = bit;
             items.push_back(toggle(name, [this, part]() { return !(m_settings.hide & part); }, [this, save, part]() {
                 m_settings.hide ^= part;
-                if (topHidden(m_topSel)) m_topSel = pebble() ? kTopSort : kTopMenu; // (not left on one that's gone)
+                if (topHidden(m_topSel)) m_topSel = ownStyle() ? kTopSort : kTopMenu; // (not left on one that's gone)
                 if (m_bottomSel == 2 && (m_settings.hide & kHideGrid)) m_bottomSel = 0;
                 save();
             }));
@@ -10522,7 +10542,7 @@ void CardsActivity::activateTop(int index) {
         case kTopMenu: openDots(); break;
         case kTopDiscord: openDiscord(); break;
         case kTopSort:
-            if (pebble()) switchPage(1); // the category button
+            if (ownStyle()) switchPage(1); // the category button
             else if (m_page == kGames) {
                 int at = 0;
                 for (int i = 0; i < 4; ++i)
@@ -11008,7 +11028,7 @@ bool CardsActivity::handleTouch() {
     }
 
     if (in.touchDown()) {
-        m_touchOnCards = pebble() ? y > 95.f && y < (pebbleGrid() ? 600.f : 570.f) : m3() ? !m_railWant && y > 140.f && y < 526.f && x > 112.f : steam() ? y > 350.f && y < 664.f : y > 100.f && y < 490.f;
+        m_touchOnCards = bubble() ? y > 160.f && y < 640.f : aero() ? y > 200.f && y < 560.f : pebble() ? y > 95.f && y < (pebbleGrid() ? 600.f : 570.f) : m3() ? !m_railWant && y > 140.f && y < 526.f && x > 112.f : steam() ? y > 350.f && y < 664.f : y > 100.f && y < 490.f;
         m_touchScroll = m_scroll;
         m_dragging = false;
     }
@@ -11016,7 +11036,7 @@ bool CardsActivity::handleTouch() {
     if (in.isTouching() && m_touchOnCards) {
         const float dx = x - in.touchStartX();
         if (!m_dragging && std::abs(dx) > 14.f) m_dragging = true;
-        if (m_dragging && !games().empty() && !pebbleGrid()) {
+        if (m_dragging && !games().empty() && !pebbleGrid() && !bubble()) {
             const float last = static_cast<float>(games().size() - 1);
             m_scroll = std::clamp(m_touchScroll - dx / kCardPitch, -0.35f, last + 0.35f);
             const int near = std::clamp(static_cast<int>(std::lround(m_scroll)), 0, static_cast<int>(last));
@@ -11029,10 +11049,19 @@ bool CardsActivity::handleTouch() {
         m_dragging = false;
         const float swipe = x - in.touchStartX();
         if (pebbleGrid() && std::abs(swipe) > 80.f) select((sel() / 9 + (swipe < 0.f ? 1 : -1)) * 9);
+        if (bubble() && std::abs(swipe) > 80.f && !games().empty()) { // another screenful
+            const int screen = (sel() + bubbleLead()) / kBubbleScreen + (swipe < 0.f ? 1 : -1);
+            const int to = std::max(0, screen * kBubbleScreen - bubbleLead());
+            if (screen >= 0 && to < static_cast<int>(games().size())) {
+                m_zone = Zone::Cards;
+                select(to);
+            }
+        }
         return true;
     }
 
     // A tap.
+    if ((bubble() || aero()) && styleTouch(x, y)) return true;
     if (pebble() && y <= 95.f) {
         for (int which : {kTopSort, kTopMusic, kTopGear}) {
             if (std::abs(x - topX(which)) > (which == kTopSort ? 120.f : 38.f)) continue;
@@ -11130,7 +11159,7 @@ bool CardsActivity::handleTouch() {
         }
         return true;
     }
-    if (!pebble() && kPanel.contains(x, y)) { // the panel's buttons
+    if (!ownStyle() && kPanel.contains(x, y)) { // the panel's buttons
         const float by = kPanel.y + 108.f, cy = by + 38.5f, right = kPanel.x + kPanel.width - 22.f;
         int hit = -1;
         if (nxui::Rect{kPanel.x + 22.f, by, 262.f, 77.f}.contains(x, y)) hit = 0;
@@ -12235,6 +12264,8 @@ void CardsActivity::onUpdate(float dt) {
 
     if (m3()) {
         navigateM3(move, leftDown || rightDown, upDown, downDown, aDown, bDown);
+    } else if (bubble()) {
+        bubbleNavigate(move, upDown, downDown, aDown);
     } else {
         if (move) {
             if (m_zone == Zone::Cards) {
@@ -12281,7 +12312,7 @@ void CardsActivity::onUpdate(float dt) {
             if (m_zone == Zone::Top && topHidden(m_topSel)) m_topSel = kTopSort;
             m_audio.play("navigation");
         }
-        if (downDown && m_zone != Zone::Bottom && !((steam() || pebble()) && m_zone == Zone::Cards)) { // (SteamOS: no panel under the row)
+        if (downDown && m_zone != Zone::Bottom && !((steam() || ownStyle()) && m_zone == Zone::Cards)) { // (SteamOS: no panel under the row)
             m_zone = m_zone == Zone::Top ? Zone::Cards : Zone::Bottom;
             m_audio.play("navigation");
         }
@@ -12297,12 +12328,17 @@ void CardsActivity::onUpdate(float dt) {
         }
         if (bDown && m_zone != Zone::Cards) m_zone = Zone::Cards;
     }
-    if (in.isDown(B::Plus)) openOptions();
-    if (in.isDown(B::X)) askClose();
+    if (bubble()) { // as its hints say: X the options, + closes what's open
+        if (in.isDown(B::X) && m_zone == Zone::Cards) openOptions();
+        if (in.isDown(B::Plus)) askClose();
+    } else {
+        if (in.isDown(B::Plus)) openOptions();
+        if (in.isDown(B::X)) askClose();
+    }
     if (in.isDown(B::Minus)) steam() ? openDots() : openNotifications(); // (SteamOS: - is the menu, as its hint says)
     if (in.isDown(B::Y)) openSearch();
-    if (in.isDown(B::L)) openDiscord();
-    if (in.isDown(B::R)) openQuick();
+    if (in.isDown(B::L)) bubble() || aero() ? switchPage(-1) : openDiscord();
+    if (in.isDown(B::R)) bubble() || aero() ? switchPage(1) : openQuick();
     if (in.isDown(B::ZL)) switchPage(-1);
     if (in.isDown(B::ZR)) switchPage(1);
 }
@@ -12370,6 +12406,7 @@ void CardsActivity::draw(nxui::Renderer& r) {
     drawGameCard(r, easeOut(m_intro * 2.2f) * ui);
     drawStep("draw: the panel");
     if (pebble()) drawPebblePanel(r, easeOut((m_intro - 0.25f) * 2.f) * ui);
+    else if (bubble() || aero()) drawStylePanel(r, easeOut((m_intro - 0.25f) * 2.f) * ui);
     else drawPanel(r, easeOut((m_intro - 0.25f) * 2.f) * ui);
     if (m3()) drawRailM3(r, easeOut(m_intro * 2.2f) * ui);
     drawStep("draw: the messages");
@@ -12660,6 +12697,7 @@ void CardsActivity::drawGameStyleBack(nxui::Renderer& r) {
 }
 
 void CardsActivity::drawBackground(nxui::Renderer& r) {
+    if (bubble() || aero()) { drawStyleSky(r); return; }
     if (pebble() && !wallFrame()) { drawPebbleSky(r); return; }
     if (pebble()) { drawCover(r, wallFrame(), {0.f, 0.f, 1280.f, 720.f}, 0.f, kWhite); return; }
     if (m_settings.gameStyle) {
@@ -12734,6 +12772,8 @@ void CardsActivity::drawBackground(nxui::Renderer& r) {
 
 bool CardsActivity::topHidden(int which) const {
     if (pebble()) return which != kTopSort && which != kTopMusic && which != kTopGear; // category, music, settings
+    if (bubble()) return which != kTopMusic && which != kTopGear; // (bubbles among the games)
+    if (aero()) return which != kTopSort && which != kTopMusic && which != kTopPower && which != kTopGear;
     const int h = m_settings.hide;
     return (which == kTopDiscord && (h & kHideDiscord)) || (which == kTopSort && (h & kHideSort)) || (which == kTopBell && (h & kHideBell))
         || (which == kTopMusic && (h & kHideMusic)) || (which == kTopPower && (h & kHidePower)) || (which == kTopMore && !steam());
@@ -12741,6 +12781,8 @@ bool CardsActivity::topHidden(int which) const {
 
 float CardsActivity::topX(int which) const {
     if (pebble()) return which == kTopSort ? 140.f : which == kTopMusic ? 1148.f : 1228.f;
+    if (bubble()) return which == kTopMusic ? 434.f : 228.f;
+    if (aero()) return which == kTopSort ? 206.f : which == kTopMusic ? 1092.f : which == kTopPower ? 1160.f : 1228.f;
     if (steam()) // (drawTopBarSteam)
         return which == kTopMenu ? 36.f : which == kTopBell ? m_steamBellX : m_steamTopX[which];
     float x = kMenuX; // left: menu, Discord, sort
@@ -12764,6 +12806,7 @@ float CardsActivity::topX(int which) const {
 
 void CardsActivity::drawTopBar(nxui::Renderer& r, float a) {
     if (pebble()) return drawPebbleTop(r, a);
+    if (bubble() || aero()) return drawStyleTop(r, a);
     if (m3()) return drawTopBarM3(r, a);
     if (steam()) return drawTopBarSteam(r, a);
     if (a <= 0.001f) return;
@@ -13177,6 +13220,7 @@ float CardsActivity::haloFade(int index) const {
 
 bool CardsActivity::cardRect(int index, nxui::Rect& card, float& chosen) {
     if (pebble()) return pebbleRect(index, card, chosen);
+    if (bubble() || aero()) return styleRect(index, card, chosen);
     const float rel = static_cast<float>(index) - m_scroll;
     // A page switch slides the row in from the side.
     float slide = (1.f - easeOut(m_pageIn)) * 160.f * static_cast<float>(m_pageDir);
@@ -13282,6 +13326,7 @@ bool CardsActivity::cardRect(int index, nxui::Rect& card, float& chosen) {
 
 void CardsActivity::drawCards(nxui::Renderer& r) {
     auto& page = games();
+    if (bubble()) { drawStyleCards(r); return; } // (Settings and Music show on an empty page too)
     if (page.empty()) {
         textMid(r, m_fLabel, m_page == kHomebrew ? "No homebrew in sdmc:/switch"
                              : m_page == kMedia  ? "No media apps yet"
@@ -13291,6 +13336,7 @@ void CardsActivity::drawCards(nxui::Renderer& r) {
         return;
     }
     if (pebble()) { drawPebbles(r); return; }
+    if (aero()) { drawStyleCards(r); return; }
     const bool cardsFocused = m_zone == Zone::Cards;
     const float pageAlpha = easeOut(m_pageIn);
     const float making = othersAlpha(); // launching: the others fade
@@ -13378,7 +13424,7 @@ void CardsActivity::drawCards(nxui::Renderer& r) {
 // Nextendo: players online in each game now (a glass pill, its dot breathing);
 // what's open now; and the light that crosses the card just chosen.
 void CardsActivity::drawCardExtras(nxui::Renderer& r) {
-    if (pebble()) return;
+    if (ownStyle()) return;
     auto& page = games();
     const float making = othersAlpha();
     for (int i = 0; i < static_cast<int>(page.size()); ++i) {
@@ -13554,6 +13600,7 @@ void CardsActivity::drawLaunch(nxui::Renderer& r) {
     const float t = clamp01(m_leaveT);
     const int style = launchStyle();
     if (pebble() && style != kNoAnimation) { drawPebbleLaunch(r); return; }
+    if ((bubble() || aero()) && style != kNoAnimation) { drawStyleLaunch(r); return; }
     const Game* g = m_leaveIndex >= 0 && m_leaveIndex < static_cast<int>(games().size()) ? &games()[(size_t)m_leaveIndex]
                                                                                         : nullptr;
     auto it = g ? m_art.find(g->id) : m_art.end();
@@ -16083,6 +16130,7 @@ void CardsActivity::updateStorage() {
 }
 
 #include "PebbleHome.inc"
+#include "BubbleStyles.inc"
 
 } // namespace cards
 

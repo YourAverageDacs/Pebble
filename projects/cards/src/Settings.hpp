@@ -197,7 +197,7 @@ struct Settings {
             boxArt = j.value("boxArt", boxArt);
             accent = j.value("accent", accent);
             glass = j.value("glass", glass);
-            style = std::clamp(j.value("style", style), 0, 5); // (5: Pebble)
+            style = std::clamp(j.value("style", style), 0, 7); // (5: Pebble, 6: Bubble, 7: Aero Glass)
             if (j.value("layout", 0) == 2) style = 5; // (the first Pebble build saved it as a layout) // (4: SteamOS)
             layout = std::clamp(j.value("layout", layout), 0, 1);
             gameCardDisplay = std::clamp(j.value("gameCardDisplay", gameCardDisplay), 0, 3);

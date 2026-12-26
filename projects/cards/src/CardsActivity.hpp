@@ -692,6 +692,23 @@ private:
     void drawPebbleTop(nxui::Renderer& r, float a);
     void drawPebbleName(nxui::Renderer& r, float a);
     bool pebble() const; // Settings > Look > Style > Pebble (PebbleHome.inc)
+    // Bubble and Aero Glass (BubbleStyles.inc)
+    bool bubble() const;
+    bool aero() const;
+    bool ownStyle() const; // any of the three above
+    int bubbleLead() const;
+    void drawStyleSky(nxui::Renderer& r);
+    bool styleRect(int index, nxui::Rect& card, float& chosen);
+    void drawStyleCards(nxui::Renderer& r);
+    void drawSystemBubbles(nxui::Renderer& r, float a);
+    void drawStylePanel(nxui::Renderer& r, float a);
+    void drawStyleTop(nxui::Renderer& r, float a);
+    void drawStyleLaunch(nxui::Renderer& r);
+    void bubbleNavigate(int move, bool up, bool down, bool a);
+    bool styleTouch(float x, float y);
+    std::string playedLine(const Game& g) const;
+    int m_bubbleScreen = 0, m_bubblePage = -1, m_chosen = -1, m_chosenPage = -1;
+    float m_chosenAt = -10.f;
     bool pebbleRect(int index, nxui::Rect& card, float& chosen);
     void drawPebbleSky(nxui::Renderer& r);
     void drawBubble(nxui::Renderer& r, const Game& g, const nxui::Rect& b, float a);
