@@ -675,7 +675,8 @@ private:
     void drawBackground(nxui::Renderer& r);
     void drawTopBar(nxui::Renderer& r, float a);
     void drawCards(nxui::Renderer& r);
-    bool pebble() const; // Settings > Look > Layout > Pebble (PebbleHome.inc)
+    float m_pebblePageAt = -10.f; // when the page last changed
+    bool pebble() const; // Settings > Look > Style > Pebble (PebbleHome.inc)
     bool pebbleRect(int index, nxui::Rect& card, float& chosen);
     void drawPebbleSky(nxui::Renderer& r);
     void drawBubble(nxui::Renderer& r, const Game& g, const nxui::Rect& b, float a);
@@ -741,7 +742,7 @@ private:
     float m_steamTopX[kTopCount]{}; // SmokeNX: where music, sort, settings and power sit in the top bar
     bool soft() const { return m_settings.style == 2; }
     bool snow() const { return m_settings.style == 3; } // (Snow: Material 3's layout, black and white only)
-    bool halo() const { return m_settings.layout == 1 && !m_settings.gameStyle && m_settings.style != 4; } // Settings > Look > Layout > Halo
+    bool halo() const { return m_settings.layout == 1 && !m_settings.gameStyle && m_settings.style < 4; } // Settings > Look > Layout > Halo
     float haloFade(int index) const; // Halo: the cards further from the middle fade
     // The Album's picture growing out of its square in the grid, and back (drawPicker, drawGalleryZoom).
     float m_galleryOpenAt = -10.f, m_galleryCloseAt = -10.f, m_galleryTexAt = -10.f;

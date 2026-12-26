@@ -376,8 +376,8 @@ bool takePhoneSettings(Settings& s) {
     auto flag = [&](const char* k, bool& v) {
         if (j.contains(k) && j[k].is_boolean()) v = j[k].get<bool>();
     };
-    num("style", s.style, 0, 4);
-    num("layout", s.layout, 0, 2);
+    num("style", s.style, 0, 5);
+    num("layout", s.layout, 0, 1);
     num("accent", s.accent, 0, kAccentCount - 1);
     num("glass", s.glass, 0, 2);
     num("launchStyle", s.launchStyle, 0, 5);
@@ -2054,6 +2054,7 @@ void CardsActivity::goToPage(int page, int dir) {
     m_page = page;
     m_pageDir = dir > 0 ? 1 : -1;
     m_pageIn = m_settings.motion ? 0.f : 1.f;
+    m_pebblePageAt = m_time;
     m_detailIn = m_pageIn;
     m_scroll = static_cast<float>(sel());
     m_zone = Zone::Cards;
@@ -4400,7 +4401,7 @@ const IntroKey kIntroKeys[] = {
     {"-", "Notifications"},
     {"HOME", "Back here from a game"},
 };
-const char* const kStyleNames[] = {"Default", "Material 3", "Soft", "Snow", "SmokeNX"}; // (SmokeNX: the Steam Deck-style look)
+const char* const kStyleNames[] = {"Default", "Material 3", "Soft", "Snow", "SmokeNX", "Pebble"}; // (SmokeNX: the Steam Deck-style look)
 const char* const kGameStyleNames[] = {"Off", "Mario Kart", "Splatoon", "Persona 5", "Zelda"};
 
 // One file out of a zip (a Themezer theme: its background, image.jpg).
@@ -4424,7 +4425,7 @@ bool unzipOne(const std::string& zip, const char* name, const std::string& out) 
     if (!ok) std::remove(out.c_str());
     return ok;
 }
-constexpr int kStyles = 5;
+constexpr int kStyles = 6;
 } // namespace
 
 std::vector<CardsActivity::IntroStep> CardsActivity::introSteps() const {
@@ -4547,6 +4548,14 @@ void CardsActivity::updateIntro(float dt) {
 
 // A style, small: the screen as it looks in it, with your own covers and the game's colours.
 void CardsActivity::drawStylePreview(nxui::Renderer& r, const nxui::Rect& tile, int style, float a) {
+    if (style == 5) { // Pebble: sky, water and bubbles
+        r.drawRoundedRect(tile, nxui::Color(0.36f, 0.77f, 0.95f, a), 8.f);
+        r.drawRect({tile.x, tile.y + tile.height * 0.6f, tile.width, tile.height * 0.4f - 8.f}, nxui::Color(0.08f, 0.55f, 0.72f, a));
+        for (int i = 0; i < 4; ++i)
+            r.drawCircle({tile.x + tile.width * (0.17f + 0.22f * static_cast<float>(i)), tile.y + tile.height * (i % 2 ? 0.52f : 0.38f)},
+                         tile.width * 0.09f, nxui::Color(1.f, 1.f, 1.f, 0.85f * a), 32);
+        return;
+    }
     const float k = tile.width / 1280.f;
     auto R = [&](float x, float y, float w, float h) { return nxui::Rect{tile.x + x * k, tile.y + y * k, w * k, h * k}; };
     float h, s, l;
@@ -8592,12 +8601,12 @@ void CardsActivity::buildSettings() {
             m_settings.deckPlay = m_settings.deckPlay == 1 ? 0 : 1;
             save();
         }, "SmokeNX: A starts the game, or opens its page with a big Play button"));
-    look.rows.push_back(choice("Layout", [this]() { return std::string(m_settings.layout == 2 ? "Pebble" : halo() ? "Halo" : "Default"); },
-        [this, save](int d) {
-            m_settings.layout = (m_settings.layout + (d < 0 ? 2 : 1)) % 3;
+    look.rows.push_back(choice("Layout", [this]() { return std::string(halo() ? "Halo" : "Default"); },
+        [this, save](int) {
+            m_settings.layout = halo() ? 0 : 1;
             applyLayout(m3(), halo(), m_settings.gameStyle, steam());
             save();
-        }, "Halo: the chosen game in the middle. Pebble: bubbles over water"));
+        }, "Halo: the chosen game in the middle, the others either side"));
     look.rows.push_back(choice("Game style", [this]() { return std::string(kGameStyleNames[std::clamp(m_settings.gameStyle, 0, 4)]); },
         [this, save](int d) {
             m_settings.gameStyle = (m_settings.gameStyle + d + 5) % 5;
@@ -11104,7 +11113,7 @@ bool CardsActivity::handleTouch() {
         }
         return true;
     }
-    if (kPanel.contains(x, y)) { // the panel's buttons
+    if (!pebble() && kPanel.contains(x, y)) { // the panel's buttons
         const float by = kPanel.y + 108.f, cy = by + 38.5f, right = kPanel.x + kPanel.width - 22.f;
         int hit = -1;
         if (nxui::Rect{kPanel.x + 22.f, by, 262.f, 77.f}.contains(x, y)) hit = 0;
@@ -12242,7 +12251,7 @@ void CardsActivity::onUpdate(float dt) {
             m_zone = m_zone == Zone::Bottom ? Zone::Cards : Zone::Top;
             m_audio.play("navigation");
         }
-        if (downDown && m_zone != Zone::Bottom && !(steam() && m_zone == Zone::Cards)) { // (SteamOS: no panel under the row)
+        if (downDown && m_zone != Zone::Bottom && !((steam() || pebble()) && m_zone == Zone::Cards)) { // (SteamOS: no panel under the row)
             m_zone = m_zone == Zone::Top ? Zone::Cards : Zone::Bottom;
             m_audio.play("navigation");
         }

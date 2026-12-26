@@ -1,8 +1,8 @@
-// Pebble: Settings > Look > Layout. Glossy bubbles in two staggered heights over
+// Pebble: Settings > Look > Style. Glossy bubbles in two staggered heights over
 // sky and water, a frosted glass bar below. Included at the end of CardsActivity.cpp.
 
 namespace {
-constexpr float kPebbleSize = 190.f, kPebblePitch = 238.f, kPebbleLeft = 70.f;
+constexpr float kPebbleSize = 214.f, kPebblePitch = 244.f, kPebbleLeft = 57.f;
 
 void pebbleGlass(nxui::Renderer& r, const nxui::Rect& rect, float radius, float a) {
     r.drawRoundedRect({rect.x, rect.y + 8.f, rect.width, rect.height}, nxui::Color(0.01f, 0.16f, 0.24f, 0.28f * a), radius);
@@ -12,7 +12,7 @@ void pebbleGlass(nxui::Renderer& r, const nxui::Rect& rect, float radius, float 
 }
 }
 
-bool CardsActivity::pebble() const { return m_settings.layout == 2 && !m_settings.gameStyle; }
+bool CardsActivity::pebble() const { return m_settings.style == 5 && !m_settings.gameStyle; }
 
 void CardsActivity::drawPebbleSky(nxui::Renderer& r) {
     r.drawGradientRect({0.f, 0.f, 1280.f, 420.f}, nxui::Color(0.18f, 0.66f, 0.92f, 1.f), nxui::Color(0.91f, 0.99f, 1.f, 1.f));
@@ -38,13 +38,19 @@ bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen) {
     // The row holds still while the choice moves across it, then follows.
     const float last = std::max(0.f, static_cast<float>(games().size()) - 5.f);
     const float first = std::clamp(m_scroll - 2.f, 0.f, last);
-    const float x = kPebbleLeft + (static_cast<float>(index) - first) * kPebblePitch
-                  + (1.f - easeOut(m_pageIn)) * 160.f * static_cast<float>(m_pageDir);
+    const float slot = static_cast<float>(index) - first;
+    // A new page: the bubbles float in one after another, overshoot and wobble to rest.
+    const float since = m_time - m_pebblePageAt - 0.06f * std::clamp(slot, 0.f, 5.f);
+    const float k = m_settings.motion ? clamp01(since / 0.75f) : 1.f;
+    const float away = 1.f - easeOutBack(k);
+    const float x = kPebbleLeft + slot * kPebblePitch + away * 260.f * static_cast<float>(m_pageDir);
     if (x > 1290.f || x + kPebbleSize < -10.f) return false;
     chosen = clamp01(1.f - std::abs(static_cast<float>(index) - m_scroll));
     const float bob = m_settings.motion ? 7.f * std::sin(m_decoTime * 1.85f - 0.9f * static_cast<float>(index)) : 0.f;
-    const float y = (index % 2 ? 302.f : 152.f) + bob + 60.f * (1.f - easeOut(m_intro));
-    card = scaled({x, y, kPebbleSize, kPebbleSize}, 1.f + 0.07f * chosen);
+    const float drift = away * (index % 2 ? 70.f : -70.f);
+    const float wobble = 0.12f * std::sin(k * 9.42478f) * (1.f - k);
+    const float y = (index % 2 ? 265.f : 195.f) + bob + drift + 60.f * (1.f - easeOut(m_intro));
+    card = scaled({x, y, kPebbleSize, kPebbleSize}, 1.f + 0.07f * chosen + wobble);
     return true;
 }
 
