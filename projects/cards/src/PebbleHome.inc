@@ -1,0 +1,124 @@
+// Pebble: Settings > Look > Layout. Glossy bubbles in two staggered heights over
+// sky and water, a frosted glass bar below. Included at the end of CardsActivity.cpp.
+
+namespace {
+constexpr float kPebbleSize = 190.f, kPebblePitch = 238.f, kPebbleLeft = 70.f;
+
+void pebbleGlass(nxui::Renderer& r, const nxui::Rect& rect, float radius, float a) {
+    r.drawRoundedRect({rect.x, rect.y + 8.f, rect.width, rect.height}, nxui::Color(0.01f, 0.16f, 0.24f, 0.28f * a), radius);
+    r.drawRoundedRect(rect, nxui::Color(0.94f, 0.98f, 1.f, 0.82f * a), radius);
+    r.drawRoundedRect({rect.x + 4.f, rect.y + 3.f, rect.width - 8.f, rect.height * 0.45f}, nxui::Color(1.f, 1.f, 1.f, 0.6f * a), radius * 0.8f);
+    r.drawRoundedRectOutline(rect, nxui::Color(1.f, 1.f, 1.f, 0.95f * a), radius, 1.5f);
+}
+}
+
+bool CardsActivity::pebble() const { return m_settings.layout == 2 && !m_settings.gameStyle; }
+
+void CardsActivity::drawPebbleSky(nxui::Renderer& r) {
+    r.drawGradientRect({0.f, 0.f, 1280.f, 420.f}, nxui::Color(0.18f, 0.66f, 0.92f, 1.f), nxui::Color(0.91f, 0.99f, 1.f, 1.f));
+    r.drawGradientRect({0.f, 420.f, 1280.f, 300.f}, nxui::Color(0.25f, 0.78f, 0.86f, 1.f), nxui::Color(0.04f, 0.44f, 0.66f, 1.f));
+    // Ripples on the water.
+    const float drift = m_settings.motion ? std::sin(m_decoTime * 0.6f) * 14.f : 0.f;
+    for (int i = 0; i < 8; ++i) {
+        const float x = 60.f + static_cast<float>((i * 317) % 1100), y = 444.f + static_cast<float>((i * 53) % 130);
+        r.drawRoundedRect({x + (i % 2 ? drift : -drift), y, 70.f + static_cast<float>((i * 29) % 80), 3.f},
+                          nxui::Color(1.f, 1.f, 1.f, 0.4f), 1.5f);
+    }
+    // Sun, streak and lens flare.
+    for (int i = 0; i < 8; ++i) r.drawCircle({1140.f, 70.f}, 190.f - 22.f * static_cast<float>(i), nxui::Color(1.f, 1.f, 0.93f, 0.09f), 64);
+    r.drawCircle({1140.f, 70.f}, 30.f, nxui::Color(1.f, 1.f, 1.f, 0.95f), 48);
+    r.drawRect({880.f, 69.f, 400.f, 3.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f));
+    r.drawCircle({980.f, 170.f}, 30.f, nxui::Color(1.f, 1.f, 1.f, 0.18f), 40);
+    r.drawCircle({880.f, 232.f}, 12.f, nxui::Color(0.72f, 1.f, 0.85f, 0.45f), 24);
+    r.drawCircle({760.f, 300.f}, 52.f, nxui::Color(1.f, 0.85f, 0.66f, 0.16f), 48);
+    r.drawCircle({640.f, 372.f}, 18.f, nxui::Color(0.85f, 0.77f, 1.f, 0.35f), 32);
+}
+
+bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen) {
+    // The row holds still while the choice moves across it, then follows.
+    const float last = std::max(0.f, static_cast<float>(games().size()) - 5.f);
+    const float first = std::clamp(m_scroll - 2.f, 0.f, last);
+    const float x = kPebbleLeft + (static_cast<float>(index) - first) * kPebblePitch
+                  + (1.f - easeOut(m_pageIn)) * 160.f * static_cast<float>(m_pageDir);
+    if (x > 1290.f || x + kPebbleSize < -10.f) return false;
+    chosen = clamp01(1.f - std::abs(static_cast<float>(index) - m_scroll));
+    const float bob = m_settings.motion ? 7.f * std::sin(m_decoTime * 1.85f - 0.9f * static_cast<float>(index)) : 0.f;
+    const float y = (index % 2 ? 302.f : 152.f) + bob + 60.f * (1.f - easeOut(m_intro));
+    card = scaled({x, y, kPebbleSize, kPebbleSize}, 1.f + 0.07f * chosen);
+    return true;
+}
+
+void CardsActivity::drawBubble(nxui::Renderer& r, const Game& g, const nxui::Rect& b, float a) {
+    const nxui::Vec2 mid{b.x + b.width * 0.5f, b.y + b.height * 0.5f};
+    const float radius = b.width * 0.5f;
+    r.drawCircle({mid.x, mid.y + 12.f}, radius, nxui::Color(0.01f, 0.16f, 0.24f, 0.28f * a), 64);
+    r.drawCircle(mid, radius + 3.f, nxui::Color(1.f, 1.f, 1.f, 0.9f * a), 64);
+    r.drawCircle(mid, radius, nxui::Color(0.21f, 0.82f, 0.73f, a), 64);
+    auto it = m_art.find(g.id);
+    const nxui::Texture* tex = it != m_art.end() && it->second.card && it->second.card->valid() ? it->second.card.get() : nullptr;
+    if (tex) {
+        drawCover(r, tex, b, radius, kWhite.withAlpha(a), it->second.kind == ArtKind::Box ? 0.125f : 0.f, 0.f);
+    } else {
+        const std::string name = fit(m_fBody, g.name, b.width - 36.f);
+        textMid(r, m_fBody, name, mid.x - measured(m_fBody, name).x * 0.5f, mid.y, nxui::Color(0.02f, 0.23f, 0.33f, a));
+    }
+    // The shine.
+    const float w = b.width * 0.62f, h = b.height * 0.26f;
+    r.drawRoundedRect({mid.x - w * 0.5f, b.y + 8.f, w, h}, nxui::Color(1.f, 1.f, 1.f, 0.38f * a), h * 0.5f);
+}
+
+void CardsActivity::drawPebbles(nxui::Renderer& r) {
+    auto& page = games();
+    const float making = othersAlpha();
+    for (int i = 0; i < static_cast<int>(page.size()); ++i) {
+        if (m_leaving && i == m_leaveIndex) continue; // drawn by drawPebbleLaunch
+        nxui::Rect b;
+        float t = 0.f;
+        if (!pebbleRect(i, b, t)) continue;
+        const float a = easeOut(m_pageIn) * easeOut(m_intro) * making;
+        if (t > 0.01f)
+            for (int j = 3; j >= 1; --j)
+                r.drawCircle({b.x + b.width * 0.5f, b.y + b.height * 0.5f}, b.width * 0.5f + 7.f * static_cast<float>(j),
+                             nxui::Color(1.f, 1.f, 1.f, 0.22f * t * a), 64);
+        drawBubble(r, page[(size_t)i], b, a);
+    }
+}
+
+void CardsActivity::drawPebblePanel(nxui::Renderer& r, float a) {
+    const Game* g = current();
+    if (!g || a <= 0.01f) return;
+    const nxui::Rect bar{40.f, 588.f, 1200.f, 104.f};
+    pebbleGlass(r, bar, 28.f, a);
+    const nxui::Color ink(0.02f, 0.23f, 0.33f, a);
+    const float cy = bar.y + bar.height * 0.5f;
+    if (const nxui::Texture* icon = gameIconTexture())
+        r.drawTextureRounded(icon, {bar.x + 16.f, bar.y + 16.f, 72.f, 72.f}, 18.f, kWhite.withAlpha(a));
+    const std::string name = fit(m_fTitle, g->name, 600.f);
+    textMid(r, m_fTitle, name, bar.x + 110.f, cy, ink);
+    auto column = [&](float right, const std::string& label, const std::string& value) {
+        textMid(r, m_fBody, label, right - measured(m_fBody, label).x * 0.75f, cy - 18.f, ink, 0.75f);
+        textMid(r, m_fBody, value, right - measured(m_fBody, value).x, cy + 14.f, ink);
+    };
+    column(1010.f, "Total played", g->playSeconds ? playTime(g->playSeconds) : std::string("-"));
+    column(1212.f, "Last played", lastPlayed(g->lastPlayed));
+}
+
+// Opening: the bubble floats to the middle, swells, and pops into rings of water.
+void CardsActivity::drawPebbleLaunch(nxui::Renderer& r) {
+    const float t = clamp01(m_leaveT);
+    const Game* g = m_leaveIndex >= 0 && m_leaveIndex < static_cast<int>(games().size()) ? &games()[(size_t)m_leaveIndex] : nullptr;
+    if (g) {
+        const float go = easeInOut(t / 0.45f), pop = smoothstep(0.45f, 0.6f, t);
+        const nxui::Rect middle{640.f - 150.f, 360.f - 150.f, 300.f, 300.f};
+        if (pop < 1.f)
+            drawBubble(r, *g, scaled(lerpRect(m_leaveFrom, middle, go), 1.f + 0.35f * pop), 1.f - pop);
+        for (int i = 0; i < 3; ++i) {
+            const float k = clamp01((t - 0.48f - 0.08f * static_cast<float>(i)) / 0.4f);
+            if (k <= 0.f || k >= 1.f) continue;
+            const float d = 300.f + 900.f * easeOut(k);
+            r.drawRoundedRectOutline({640.f - d * 0.5f, 360.f - d * 0.5f, d, d}, nxui::Color(1.f, 1.f, 1.f, 0.8f * (1.f - k)), d * 0.5f, 5.f);
+        }
+    }
+    const float black = m_left ? 1.f : smoothstep(0.75f, 1.f, t);
+    if (black > 0.f) r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, black));
+}

@@ -198,7 +198,7 @@ struct Settings {
             accent = j.value("accent", accent);
             glass = j.value("glass", glass);
             style = std::clamp(j.value("style", style), 0, 4); // (4: SteamOS)
-            layout = std::clamp(j.value("layout", layout), 0, 1);
+            layout = std::clamp(j.value("layout", layout), 0, 2);
             gameCardDisplay = std::clamp(j.value("gameCardDisplay", gameCardDisplay), 0, 3);
             gameCardIcons = std::clamp(j.value("gameCardIcons", gameCardIcons), 0, 2);
             launchStyle = j.value("launchStyle", launchStyle);

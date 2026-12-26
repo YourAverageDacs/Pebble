@@ -675,6 +675,13 @@ private:
     void drawBackground(nxui::Renderer& r);
     void drawTopBar(nxui::Renderer& r, float a);
     void drawCards(nxui::Renderer& r);
+    bool pebble() const; // Settings > Look > Layout > Pebble (PebbleHome.inc)
+    bool pebbleRect(int index, nxui::Rect& card, float& chosen);
+    void drawPebbleSky(nxui::Renderer& r);
+    void drawBubble(nxui::Renderer& r, const Game& g, const nxui::Rect& b, float a);
+    void drawPebbles(nxui::Renderer& r);
+    void drawPebblePanel(nxui::Renderer& r, float a);
+    void drawPebbleLaunch(nxui::Renderer& r);
     void drawCardExtras(nxui::Renderer& r); // after the blur: glass cards, badges, the sheen
     void drawLaunch(nxui::Renderer& r);
     void drawPanel(nxui::Renderer& r, float a);

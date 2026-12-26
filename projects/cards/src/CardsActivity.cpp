@@ -377,7 +377,7 @@ bool takePhoneSettings(Settings& s) {
         if (j.contains(k) && j[k].is_boolean()) v = j[k].get<bool>();
     };
     num("style", s.style, 0, 4);
-    num("layout", s.layout, 0, 1);
+    num("layout", s.layout, 0, 2);
     num("accent", s.accent, 0, kAccentCount - 1);
     num("glass", s.glass, 0, 2);
     num("launchStyle", s.launchStyle, 0, 5);
@@ -8592,12 +8592,12 @@ void CardsActivity::buildSettings() {
             m_settings.deckPlay = m_settings.deckPlay == 1 ? 0 : 1;
             save();
         }, "SmokeNX: A starts the game, or opens its page with a big Play button"));
-    look.rows.push_back(choice("Layout", [this]() { return std::string(halo() ? "Halo" : "Default"); },
-        [this, save](int) {
-            m_settings.layout = halo() ? 0 : 1;
+    look.rows.push_back(choice("Layout", [this]() { return std::string(m_settings.layout == 2 ? "Pebble" : halo() ? "Halo" : "Default"); },
+        [this, save](int d) {
+            m_settings.layout = (m_settings.layout + (d < 0 ? 2 : 1)) % 3;
             applyLayout(m3(), halo(), m_settings.gameStyle, steam());
             save();
-        }, "Halo: the chosen game in the middle, the others either side"));
+        }, "Halo: the chosen game in the middle. Pebble: bubbles over water"));
     look.rows.push_back(choice("Game style", [this]() { return std::string(kGameStyleNames[std::clamp(m_settings.gameStyle, 0, 4)]); },
         [this, save](int d) {
             m_settings.gameStyle = (m_settings.gameStyle + d + 5) % 5;
@@ -12330,7 +12330,8 @@ void CardsActivity::draw(nxui::Renderer& r) {
     drawTopBar(r, easeOut(m_intro * 2.2f) * ui);
     drawGameCard(r, easeOut(m_intro * 2.2f) * ui);
     drawStep("draw: the panel");
-    drawPanel(r, easeOut((m_intro - 0.25f) * 2.f) * ui);
+    if (pebble()) drawPebblePanel(r, easeOut((m_intro - 0.25f) * 2.f) * ui);
+    else drawPanel(r, easeOut((m_intro - 0.25f) * 2.f) * ui);
     if (m3()) drawRailM3(r, easeOut(m_intro * 2.2f) * ui);
     drawStep("draw: the messages");
     if (m_moving) { // what Move does
@@ -12620,6 +12621,8 @@ void CardsActivity::drawGameStyleBack(nxui::Renderer& r) {
 }
 
 void CardsActivity::drawBackground(nxui::Renderer& r) {
+    if (pebble() && !(m_wallTex && m_wallTex->valid())) { drawPebbleSky(r); return; }
+    if (pebble()) { drawCover(r, m_wallTex.get(), {0.f, 0.f, 1280.f, 720.f}, 0.f, kWhite); return; }
     if (m_settings.gameStyle) {
         drawGameStyleBack(r);
         const int gs = m_settings.gameStyle;
@@ -13131,6 +13134,7 @@ float CardsActivity::haloFade(int index) const {
 }
 
 bool CardsActivity::cardRect(int index, nxui::Rect& card, float& chosen) {
+    if (pebble()) return pebbleRect(index, card, chosen);
     const float rel = static_cast<float>(index) - m_scroll;
     // A page switch slides the row in from the side.
     float slide = (1.f - easeOut(m_pageIn)) * 160.f * static_cast<float>(m_pageDir);
@@ -13244,6 +13248,7 @@ void CardsActivity::drawCards(nxui::Renderer& r) {
                 kWhite);
         return;
     }
+    if (pebble()) { drawPebbles(r); return; }
     const bool cardsFocused = m_zone == Zone::Cards;
     const float pageAlpha = easeOut(m_pageIn);
     const float making = othersAlpha(); // launching: the others fade
@@ -13331,6 +13336,7 @@ void CardsActivity::drawCards(nxui::Renderer& r) {
 // Nextendo: players online in each game now (a glass pill, its dot breathing);
 // what's open now; and the light that crosses the card just chosen.
 void CardsActivity::drawCardExtras(nxui::Renderer& r) {
+    if (pebble()) return;
     auto& page = games();
     const float making = othersAlpha();
     for (int i = 0; i < static_cast<int>(page.size()); ++i) {
@@ -13505,6 +13511,7 @@ void CardsActivity::drawLaunch(nxui::Renderer& r) {
     const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
     const float t = clamp01(m_leaveT);
     const int style = launchStyle();
+    if (pebble() && style != kNoAnimation) { drawPebbleLaunch(r); return; }
     const Game* g = m_leaveIndex >= 0 && m_leaveIndex < static_cast<int>(games().size()) ? &games()[(size_t)m_leaveIndex]
                                                                                         : nullptr;
     auto it = g ? m_art.find(g->id) : m_art.end();
@@ -16032,6 +16039,8 @@ void CardsActivity::updateStorage() {
         notifyCard("Transfer could not finish", trf("Check destination space and close the software, then try again.{code}", {code}), "copy");
     }
 }
+
+#include "PebbleHome.inc"
 
 } // namespace cards
 
