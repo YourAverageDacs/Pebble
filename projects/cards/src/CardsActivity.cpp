@@ -1211,7 +1211,7 @@ bool CardsActivity::wantsFullRate() const {
         if (v < 1.f) return true;
     const float target = static_cast<float>(m_sels[m_page]);
     if (m_scroll != target) return true;
-    if (m_locked && (m_lockIn < 1.f || m_unlockT >= 0.f)) return true;
+    if (m_locked && (pebble() || m_lockIn < 1.f || m_unlockT >= 0.f)) return true;
     if (m_introOpen && m_introIn < 1.f) return true;
     if (m_dotsOpen && steam()) return true; // (the list glides)
     if ((m_gamePageOpen && m_gamePageIn < 1.f) || m_askPlayOpen || (m_moreOpen && m_moreIn < 1.f)) return true;
@@ -4162,6 +4162,7 @@ void CardsActivity::lock(bool shuffle) {
         }
     }
     m_locked = true;
+    resetPeel(false);
     m_lockIn = m_settings.motion ? 0.f : 1.f;
     m_unlockT = -1.f;
     m_lockIdle = 0.f;
@@ -4207,6 +4208,7 @@ void CardsActivity::beginUnlock() {
 void CardsActivity::startPasswordSetup() {
     lock(false);
     m_pwSetup = true;
+    resetPeel(true); // (straight to the password)
     m_pw.startMaking();
 }
 #endif
@@ -4215,10 +4217,11 @@ bool CardsActivity::updateLock(float dt) {
     if (!m_locked) return false;
     m_lockIn = std::min(1.f, m_lockIn + dt / 0.6f);
     if (m_unlockT >= 0.f) {
-        m_unlockT += m_settings.motion ? dt / 0.45f : 1.f;
+        m_unlockT += m_settings.motion && !pebble() ? dt / 0.45f : 1.f;
         if (m_unlockT >= 1.f) {
             m_locked = false;
             m_unlockT = -1.f;
+            if (pebble() && m_settings.motion) m_revealAt = m_time; // HOME's parts appear
         }
         return true;
     }
@@ -4231,7 +4234,7 @@ bool CardsActivity::updateLock(float dt) {
                 B::DUp, B::DDown, B::DLeft, B::DRight, B::LStickU, B::LStickD, B::LStickL,
                 B::LStickR, B::RStickU, B::RStickD, B::RStickL, B::RStickR})
         lockActivity |= in.isDown(b);
-    lockActivity |= in.touchUp() || in.touchDown();
+    lockActivity |= in.touchUp() || in.touchDown() || in.isTouching();
     if (lockActivity) m_lockIdle = 0.f; else m_lockIdle += dt;
     if (m_lockIdle > 15.f && m_lockIn >= 1.f) {
         m_lockIdle = -1e9f; // once; waking lands here again
@@ -4240,6 +4243,7 @@ bool CardsActivity::updateLock(float dt) {
 #endif
         return true;
     }
+    if (pebble() && pebbleLockGate(dt)) return true;
 #ifdef SWITCHU_MENU
     m_pw.update(dt);
     if (m_pwSet || m_pwSetup) { // the password: D-pad presses (either stick too: mergeRightStick)
@@ -4263,6 +4267,7 @@ bool CardsActivity::updateLock(float dt) {
                 m_audio.play("hide_modal");
                 return true;
             }
+            if (pebble() && !m_pwSetup && m_pw.presses.empty()) m_peelOpen = false; // the page back down
             m_pw.presses.clear();
             m_audio.play("hide_modal");
         }
@@ -4297,6 +4302,7 @@ bool CardsActivity::updateLock(float dt) {
 
 void CardsActivity::drawLock(nxui::Renderer& r) {
     if (!m_locked) return;
+    if (pebble()) return drawPebbleLock(r);
     const float in = easeOut(m_lockIn);
     const float out = m_unlockT < 0.f ? 0.f : easeInOut(std::min(1.f, m_unlockT));
     const float a = in * (1.f - out), lift = -110.f * out;
@@ -4837,8 +4843,12 @@ void CardsActivity::handleHome() {
             beginUnlock();
             return;
         }
-        if (m_pwSet) return;
+        if (m_pwSet) {
+            if (pebble()) m_peelOpen = true;
+            return;
+        }
 #endif
+        if (pebble()) { m_peelOpen = true; return; }
         if (m_unlockT < 0.f) beginUnlock();
         return;
     }
@@ -6386,7 +6396,7 @@ void CardsActivity::drawPicker(nxui::Renderer& r) {
         r.drawRoundedRectOutline(tile, chosen ? accent(ring * ta) : nxui::Color(1.f, 1.f, 1.f, 0.10f * ta), 18.f,
                                  chosen ? 2.5f : 1.f);
         // The picture at its own shape, above its label (if it has one).
-        const char* label = c.own ? (m_pickWall == 2 ? "Frosted HOME" : m_pickWall == 1 ? (pebble() ? "Pebble (live)" : "Each game's art")
+        const char* label = c.own ? (m_pickWall == 2 ? (pebble() ? "No picture" : "Frosted HOME") : m_pickWall == 1 ? (pebble() ? "Pebble (live)" : "Each game's art")
                                      : m_pickCover || m_pickHero ? "Automatic" : "Its own icon")
                           : c.before ? (m_pickWall ? "In use" : "The one before")
                           : !c.label.empty() ? c.label.c_str() : nullptr;
@@ -8793,12 +8803,18 @@ void CardsActivity::buildSettings() {
     m_lockPicture = switchu::lockpicture::get();
     MenuItem lockPicture = action("Picture", [this]() { openWallpapers(true); });
     lockPicture.value = [this]() {
-        if (m_lockPicture.empty()) return std::string("Frosted HOME");
+        if (m_lockPicture.empty()) return std::string(pebble() ? "None" : "Frosted HOME");
         if (m_lockPicture.find("/Nintendo/Album/") != std::string::npos) return std::string("Screenshot");
         return std::filesystem::path(m_lockPicture).stem().string();
     };
-    lockPicture.detail = "One of yours or a screenshot, sharp behind the clock";
+    lockPicture.detail = "One of yours or a screenshot: the page you peel away, with the clock on it";
     lockTab.rows.push_back(std::move(lockPicture));
+    lockTab.rows.push_back(choice("Unlock animation", [this]() {
+            static const char* const kNames[] = {"Bubble pop", "Rain drop", "Float up", "Burst", "Flip"};
+            return std::string(kNames[std::clamp(m_settings.unlockAnim, 0, 4)]);
+        }, [this, save](int d) { m_settings.unlockAnim = (m_settings.unlockAnim + d + 5) % 5; save(); },
+        "Pebble: how HOME appears once the lock screen opens"));
+    lockTab.rows.push_back(action("Try the lock screen", [this]() { lock(false); }));
     MenuItem pool = action("Choose wallpapers to shuffle", [this]() { openGallery(4); });
     m_lockPlaylist = switchu::lockpicture::playlist();
     m_lockRotate = switchu::lockpicture::rotationEnabled();
@@ -12329,6 +12345,11 @@ void CardsActivity::draw(nxui::Renderer& r) {
     m_drawMarkTick = armGetSystemTick();
     m_drawMarkMs = 0.f;
     m_drawMarkName = "";
+    if (m_locked && pebble()) { // only the lock screen: nothing of HOME under it
+        m_blurAge = 1000;
+        drawPebbleLock(r);
+        return;
+    }
     applyLayout(m3(), halo(), m_settings.gameStyle, steam());
     if (m3() || steam() || m_introOpen) updateM3(); // (the intro shows the styles in the game's colours; SteamOS's glow)
     drawStep("draw: the background");

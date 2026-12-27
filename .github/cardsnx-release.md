@@ -21,3 +21,15 @@ Install as CardsNX (NXToggle > Home screen > Use CardsNX as HOME, then restart),
 - Live: GIF, up to 48 MB (shown at up to 640 px wide and 32 frames). MP4 and animated WEBP do not work.
 
 **Settings > Customisation > Moving background** turns the movement of Pebble's wallpaper off.
+
+### Lock screen
+Your picture on a page in a dark frame, with the time and date and a lifted top-right corner. Drag the corner (or press any button) to peel it away and see the wallpaper, then enter your password if you have one.
+
+- **Settings > Lock screen > Lock screen** turns it on or off (on by default in Pebble).
+- **Picture**: choose what's on the page.
+- **Password**: 4 to 8 D-pad presses. Without one, peeling goes straight to HOME.
+- **Unlock animation**: Bubble pop, Rain drop, Float up, Burst or Flip.
+- **Try the lock screen** shows it right away.
+
+### Temperature
+**Settings > Customisation > Status bar > Temperature in the bar** shows or hides the console's temperature.

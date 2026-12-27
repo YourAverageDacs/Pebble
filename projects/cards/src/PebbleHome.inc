@@ -57,19 +57,20 @@ bool CardsActivity::pebble() const { return m_settings.style == 5 && !m_settings
 
 // The stock wallpaper moves by itself.
 bool CardsActivity::pebbleLive() const {
-    return pebble() && m_settings.wallpaper.empty() && m_settings.motion && m_settings.bgMotion && !m_gpuSlow && !m_locked;
+    return pebble() && !wallFrame() && m_settings.motion && m_settings.bgMotion;
 }
 
 // Still on the way somewhere: every frame is wanted.
 bool CardsActivity::pebbleMoving() const {
     return pebble() && m_settings.motion
-           && (m_time - m_pebblePageAt < 1.3f || std::abs(m_screenPos - static_cast<float>(m_screen)) > 0.001f);
+           && (pebbleRevealing() || m_time - m_pebblePageAt < 1.3f
+               || std::abs(m_screenPos - static_cast<float>(m_screen)) > 0.001f);
 }
 
 // The screenful glides up or down to the one holding the chosen game.
 void CardsActivity::updatePebble(float dt) {
     if (!pebble()) return;
-    if (!m_pebbleWall && m_settings.wallpaper.empty()) { // once, the first time it's wanted
+    if (!m_pebbleWall) { // once (also what shows when your own picture can't be read)
         m_pebbleWall = std::make_unique<nxui::Texture>();
         if (m_pebbleWall->loadFromMemory(app().gpu(), app().renderer(), kPebbleWallPng, sizeof(kPebbleWallPng))) pictureArrived();
     }
@@ -124,7 +125,7 @@ void CardsActivity::drawPebbleSky(nxui::Renderer& r) {
     };
     r.drawTextureMesh(m_pebbleWall.get(), {0.f, 0.f, 1280.f, 720.f}, 40, 30,
                       [&](float x, float y, nxui::Vec2& uv, float&) { bend(x, y, time, uv); });
-    if (!moving) return;
+    if (!moving || m_gpuSlow) return; // (a slow GPU: the one layer still rolls)
     r.drawTextureMesh(m_pebbleWall.get(), {0.f, 0.f, 1280.f, 720.f}, 32, 20, [&](float x, float y, nxui::Vec2& uv, float& alpha) {
         bend(x, y, -time * 0.8f + 7.f, uv);
         alpha = 0.34f * weight(x, y) * (0.75f + 0.25f * std::sin(turn * (x * 0.7f - time * 0.05f)));
@@ -161,6 +162,11 @@ bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen, float
     const float size = kPebbleSize * (chosen > 0.f ? 1.13f : 1.f);
     const float w = size * (1.f + squash), h = size * (1.f - squash);
     card = {mid.x - w * 0.5f, mid.y - h * 0.5f + 60.f * (1.f - easeOut(m_intro)), w, h};
+    if (pebbleRevealing()) {
+        float shownNow = 1.f;
+        pebbleReveal(index % kPebbleScreen, card, shownNow);
+        if (fade) *fade *= shownNow;
+    }
     return true;
 }
 
@@ -178,7 +184,7 @@ void CardsActivity::drawPebbles(nxui::Renderer& r) {
             if ((i == sel()) != (pass == 1) || (m_leaving && i == m_leaveIndex)) continue;
             nxui::Rect b;
             float t = 0.f, fade = 1.f;
-            if (!pebbleRect(i, b, t, &fade)) continue;
+            if (!pebbleRect(i, b, t, &fade) || fade <= 0.01f || b.width < 2.f) continue;
             const Game& g = page[(size_t)i];
             const float a = base * fade;
             const float radius = std::min(b.width, b.height) * 0.5f;
@@ -209,10 +215,16 @@ void CardsActivity::drawPebbles(nxui::Renderer& r) {
 
 void CardsActivity::drawPebbleTitle(nxui::Renderer& r, float a) {
     const Game* g = current();
+    float slide = 0.f;
+    if (pebbleRevealing()) {
+        const float u = easeOut((m_time - m_revealAt - 0.25f) / 0.6f);
+        a *= u;
+        slide = -90.f * (1.f - u);
+    }
     if (a <= 0.01f || !g) return;
     const std::string title = fit(m_fTitle, g->name, 860.f);
-    textMid(r, m_fTitle, title, 49.f, 113.f, nxui::Color(0.f, 0.05f, 0.1f, 0.5f * a));
-    textMid(r, m_fTitle, title, 48.f, 111.f, nxui::Color(1.f, 1.f, 1.f, a));
+    textMid(r, m_fTitle, title, 49.f + slide, 113.f, nxui::Color(0.f, 0.05f, 0.1f, 0.5f * a));
+    textMid(r, m_fTitle, title, 48.f + slide, 111.f, nxui::Color(1.f, 1.f, 1.f, a));
 
     std::string when = lastPlayed(g->lastPlayed);
     const std::string said = "Last played ";
@@ -221,9 +233,9 @@ void CardsActivity::drawPebbleTitle(nxui::Renderer& r, float a) {
     const std::string total = shout("Total played: " + (g->playSeconds ? playTime(g->playSeconds) : std::string("0m")));
     const std::string last = shout("Last played: " + when);
     const nxui::Color yellow(1.f, 0.83f, 0.33f, a);
-    r.drawCircle({53.f, 144.f}, 5.f, yellow, 20);
-    textMid(r, m_fBody, total, 66.f, 144.f, yellow);
-    float x = 66.f + measured(m_fBody, total).x + 26.f;
+    r.drawCircle({53.f + slide, 144.f}, 5.f, yellow, 20);
+    textMid(r, m_fBody, total, 66.f + slide, 144.f, yellow);
+    float x = 66.f + slide + measured(m_fBody, total).x + 26.f;
     textMid(r, m_fBody, last, x, 144.f, nxui::Color(0.82f, 0.89f, 0.95f, a));
     if (isRunning(g->id)) textMid(r, m_fBody, "RUNNING", x + measured(m_fBody, last).x + 26.f, 144.f, yellow);
 }
@@ -240,6 +252,7 @@ std::array<int, 2> CardsActivity::pebbleTabs() const {
 }
 
 void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
+    if (pebbleRevealing()) a *= easeOut((m_time - m_revealAt - 0.2f) / 0.6f);
     if (a <= 0.001f) return;
     const nxui::Color white(1.f, 1.f, 1.f, a), pale(0.82f, 0.89f, 0.95f, a);
     const nxui::Rect pill{40.f, 23.f, 340.f, 42.f};
@@ -274,7 +287,11 @@ void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
     const float wCharge = std::max(wNow, measured(m_fBody, "100%").x);
     constexpr float pad = 20.f, split = 29.f, gap = 12.f, cell = 34.f, nub = 5.f;
     const float bolt = m_charging ? 18.f : 0.f;
-    const float width = pad + wDate + split + wClock + split + bolt + wCharge + gap + cell + nub + pad;
+    // The console's temperature (Settings > Customisation > Status bar).
+    const bool showTemp = m_settings.showTemp && m_temp >= 0;
+    const std::string temp = showTemp ? std::to_string(m_temp) + "\xC2\xB0" : std::string();
+    const float wTemp = showTemp ? 22.f + measured(m_fBody, temp).x : 0.f;
+    const float width = pad + wDate + split + wClock + split + (showTemp ? wTemp + split : 0.f) + bolt + wCharge + gap + cell + nub + pad;
     const nxui::Rect status{1137.f - width, 23.f, width, 42.f};
     smokePill(r, status, a);
     float x = status.x + pad;
@@ -286,6 +303,14 @@ void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
     textMid(r, m_fPill, m_clock, x, 44.f, white);
     x += wClock;
     divide(x + split * 0.5f);
+    if (showTemp) {
+        x += split;
+        const nxui::Color heat = m_temp >= 60 ? nxui::Color(1.f, 0.45f, 0.42f, a) : m_temp >= 48 ? nxui::Color(1.f, 0.76f, 0.35f, a) : pale;
+        icon(r, "thermo", x + 8.f, 44.f, 21.f, heat);
+        textMid(r, m_fBody, temp, x + 22.f, 44.f, heat);
+        x += wTemp;
+        divide(x + split * 0.5f);
+    }
     const float cellX = status.x + status.width - pad - nub - cell;
     textMid(r, m_fBody, m_battery, cellX - gap - wNow, 44.f, pale);
     if (m_charging)
@@ -413,6 +438,8 @@ void CardsActivity::drawPebbleLaunch(nxui::Renderer& r) {
     const float black = m_left ? 1.f : smoothstep(0.82f, 1.f, t);
     if (black > 0.f) r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, black));
 }
+
+#include "PebbleLock.inc"
 
 // ---------------------------------------------------------------- live (GIF) wallpapers
 

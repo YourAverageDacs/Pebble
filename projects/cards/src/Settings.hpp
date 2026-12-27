@@ -89,7 +89,8 @@ struct Settings {
     int titles = -1;            // the installed titles then (installedTitleCount)
     bool askUser = false;       // starting a game asks who's playing, as Nintendo's HOME does
     std::string panelApp = "news"; // the panel's right button: "news", "" nothing, else a card's id (hex)
-    bool lockScreen = false;    // a lock screen when the console wakes
+    bool lockScreen = true;     // a lock screen when the console wakes
+    int unlockAnim = 0;         // Pebble: how HOME appears after the lock screen (0..4)
     bool lockMusic = false;     // the menu's music keeps playing on the lock screen
     bool keepHomebrew = true;   // HOME leaves a homebrew app open to resume, as a game (off: HOME closes it)
     std::string hbPath, hbHost; // the homebrew app left open and the game it runs as (HOME only)
@@ -216,6 +217,8 @@ struct Settings {
             askUser = j.value("askUser", askUser);
             panelApp = j.value("panelApp", panelApp);
             lockScreen = j.value("lockScreen", lockScreen);
+            unlockAnim = std::clamp(j.value("unlockAnim", unlockAnim), 0, 4);
+            if (!j.contains("unlockAnim")) lockScreen = true; // (once: Pebble's lock screen is new)
             lockMusic = j.value("lockMusic", lockMusic);
             keepHomebrew = j.value("keepHomebrew", keepHomebrew);
             hbPath = j.value("hbPath", hbPath);
@@ -251,7 +254,7 @@ struct Settings {
                             {"motion", motion}, {"bgMotion", bgMotion}, {"startPage", startPage}, {"pageOrder", pageOrder},
                             {"sortOrder", sort}, {"haze", haze}, {"boxArt", boxArt}, {"accent", accent},
                             {"glass", glass}, {"style", style}, {"layout", layout}, {"launchStyle", launchStyle}, {"clock24", clock24}, {"showFree", showFree}, {"showTemp", showTemp}, {"titlePics", titlePics}, {"mediaIn", mediaIn}, {"mediaOut", mediaOut}, {"gamesIn", gamesIn}, {"gamesOut", gamesOut}, {"fullCards", fullCards}, {"nroHash", nroHash}, {"titles", titles}, {"askUser", askUser}, {"panelApp", panelApp},
-                            {"lockScreen", lockScreen}, {"lockMusic", lockMusic}, {"keepHomebrew", keepHomebrew}, {"hbPath", hbPath}, {"hbHost", hbHost}, {"hiddenCards", hiddenCards}, {"sheetBack", sheetBack}, {"sheetBackRow", sheetBackRow}, {"hiddenPages", hiddenPages}, {"switube", switube}, {"spotify", spotify}, {"deckPlay", deckPlay}, {"picturesAt", picturesAt}, {"achSeenAt", achSeenAt},{"intro2", introDone}, {"wallpaper", wallpaper}, {"names", names},
+                            {"lockScreen", lockScreen}, {"unlockAnim", unlockAnim}, {"lockMusic", lockMusic}, {"keepHomebrew", keepHomebrew}, {"hbPath", hbPath}, {"hbHost", hbHost}, {"hiddenCards", hiddenCards}, {"sheetBack", sheetBack}, {"sheetBackRow", sheetBackRow}, {"hiddenPages", hiddenPages}, {"switube", switube}, {"spotify", spotify}, {"deckPlay", deckPlay}, {"picturesAt", picturesAt}, {"achSeenAt", achSeenAt},{"intro2", introDone}, {"wallpaper", wallpaper}, {"names", names},
                             {"sheetOrder", sheetOrder}, {"user", user}, {"lastGame", lastGame}, {"listsAt", listsAt}, {"perfLog", perfLog}, {"language", language},
                             {"orderGames", order[0]}, {"orderHomebrew", order[1]}, {"orderNintendo", order[2]},
                             {"orderMedia", order[3]}};

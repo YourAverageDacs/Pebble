@@ -692,6 +692,18 @@ private:
     void updatePebble(float dt);
     void drawPebbleSky(nxui::Renderer& r);
     std::unique_ptr<nxui::Texture> m_pebbleWall; // the stock picture
+    // Pebble's lock screen: a picture whose corner peels away to the wallpaper.
+    float m_peel = 0.f;                          // 0: a corner lifted, 1: peeled off
+    bool m_peelOpen = false, m_peelDrag = false; // on its way off; a finger has it
+    float m_peelFrom = 0.f;
+    float m_revealAt = -100.f;                   // when HOME's parts started to appear
+    bool m_peelFonts = false;
+    nxui::Font m_fPeelTime, m_fPeelDate;
+    void resetPeel(bool open);
+    bool pebbleLockGate(float dt); // true: the peel has the input
+    void drawPebbleLock(nxui::Renderer& r);
+    bool pebbleRevealing() const;
+    void pebbleReveal(int slot, nxui::Rect& card, float& alpha) const;
     bool pebbleRect(int index, nxui::Rect& card, float& chosen, float* fade = nullptr);
     void drawPebbles(nxui::Renderer& r);
     void drawPebbleTitle(nxui::Renderer& r, float a);

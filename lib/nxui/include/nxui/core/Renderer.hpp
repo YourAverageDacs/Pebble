@@ -123,6 +123,8 @@ public:
     // point (0..1 across dest) and gives where to sample (uv, 0..1) and how opaque.
     void drawTextureMesh(const Texture* tex, const Rect& dest, int cols, int rows,
                          const std::function<void(float x, float y, Vec2& uv, float& alpha)>& at);
+    // One triangle with its own colour (and, with a texture, its own uv) at each corner.
+    void drawTriangleEx(const Texture* tex, const Vec2 (&p)[3], const Vec2 (&uv)[3], const Color (&c)[3]);
     void drawTextureSubRounded(const Texture* tex, const Rect& src, const Rect& dest,
                                float radius, const Color& tint = Color::white());
     void drawTextureDisc(const Texture* tex, const Vec2& center, float radius,

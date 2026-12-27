@@ -852,6 +852,12 @@ void Renderer::drawTextureMesh(const Texture* tex, const Rect& dest, int cols, i
         }
 }
 
+void Renderer::drawTriangleEx(const Texture* tex, const Vec2 (&p)[3], const Vec2 (&uv)[3], const Color (&c)[3]) {
+    bindTexture(tex ? tex->descriptorSlot() : -1);
+    if (m_vtxCount + 3 > GpuDevice::MAX_VERTICES) return;
+    for (int i = 0; i < 3; ++i) addVertex(p[i].x, p[i].y, uv[i].x, uv[i].y, c[i]);
+}
+
 void Renderer::drawTextureSub(const Texture* tex, const Rect& src, const Rect& dest, const Color& tint) {
     if (!tex) return;
     float tw = (float)tex->width(), th = (float)tex->height();
