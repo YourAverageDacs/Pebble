@@ -31,5 +31,5 @@ Your picture on a page in a dark frame, with the time and date and a lifted top-
 - **Unlock animation**: Bubble pop, Rain drop, Float up, Burst or Flip.
 - **Try the lock screen** shows it right away.
 
-### Temperature
-**Settings > Customisation > Status bar > Temperature in the bar** shows or hides the console's temperature.
+### Status bar
+**Settings > Customisation > Status bar** shows or hides the console's temperature (**Temperature in the bar**) and the SD card's free space (**Free space in the bar**).

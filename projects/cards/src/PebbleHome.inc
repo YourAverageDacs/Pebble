@@ -291,7 +291,10 @@ void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
     const bool showTemp = m_settings.showTemp && m_temp >= 0;
     const std::string temp = showTemp ? std::to_string(m_temp) + "\xC2\xB0" : std::string();
     const float wTemp = showTemp ? 22.f + measured(m_fBody, temp).x : 0.f;
-    const float width = pad + wDate + split + wClock + split + (showTemp ? wTemp + split : 0.f) + bolt + wCharge + gap + cell + nub + pad;
+    // Free space on the SD card, under the same Status bar menu.
+    const bool showFree = m_settings.showFree && !m_free.empty();
+    const float wFree = showFree ? 24.f + measured(m_fBody, m_free).x : 0.f;
+    const float width = pad + wDate + split + wClock + split + (showTemp ? wTemp + split : 0.f) + (showFree ? wFree + split : 0.f) + bolt + wCharge + gap + cell + nub + pad;
     const nxui::Rect status{1137.f - width, 23.f, width, 42.f};
     smokePill(r, status, a);
     float x = status.x + pad;
@@ -309,6 +312,13 @@ void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
         icon(r, "thermo", x + 8.f, 44.f, 21.f, heat);
         textMid(r, m_fBody, temp, x + 22.f, 44.f, heat);
         x += wTemp;
+        divide(x + split * 0.5f);
+    }
+    if (showFree) {
+        x += split;
+        icon(r, "sdcard", x + 8.f, 44.f, 20.f, pale);
+        textMid(r, m_fBody, m_free, x + 24.f, 44.f, pale);
+        x += wFree;
         divide(x + split * 0.5f);
     }
     const float cellX = status.x + status.width - pad - nub - cell;
