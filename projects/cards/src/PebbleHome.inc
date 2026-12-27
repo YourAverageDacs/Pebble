@@ -69,7 +69,13 @@ bool CardsActivity::pebbleMoving() const {
 
 // The screenful glides up or down to the one holding the chosen game.
 void CardsActivity::updatePebble(float dt) {
+    m_smallCards = pebble();
     if (!pebble()) return;
+    updateStartScreens(dt);
+    if ((m_preloadIn -= dt) <= 0.f) {
+        m_preloadIn = 0.1f;
+        preloadArt();
+    }
     if (!m_pebbleWall) { // once (also what shows when your own picture can't be read)
         m_pebbleWall = std::make_unique<nxui::Texture>();
         if (m_pebbleWall->loadFromMemory(app().gpu(), app().renderer(), kPebbleWallPng, sizeof(kPebbleWallPng))) pictureArrived();
@@ -200,8 +206,11 @@ void CardsActivity::drawPebbles(nxui::Renderer& r) {
                               nxui::Color(1.f, 1.f, 1.f, (t > 0.01f ? 1.f : 0.6f) * a), radius + rim);
             r.drawRoundedRect(b, nxui::Color(0.1f, 0.42f, 0.56f, a), radius);
             auto it = m_art.find(g.id);
+            const auto th = m_thumbs.find(g.id); // (its small copy, until the picture is here)
             if (it != m_art.end() && it->second.card && it->second.card->valid()) {
                 drawCover(r, it->second.card.get(), b, radius, kWhite.withAlpha(a), it->second.kind == ArtKind::Box ? 0.125f : 0.f, 0.f);
+            } else if (th != m_thumbs.end() && th->second.tex && th->second.tex->valid()) {
+                drawCover(r, th->second.tex.get(), b, radius, kWhite.withAlpha(a), th->second.kind == ArtKind::Box ? 0.125f : 0.f, 0.f);
             } else {
                 const std::string name = fit(m_fBody, g.name, b.width - 22.f);
                 textMid(r, m_fBody, name, b.x + (b.width - measured(m_fBody, name).x) * 0.5f, b.y + b.height * 0.5f,
@@ -222,6 +231,8 @@ void CardsActivity::drawPebbleTitle(nxui::Renderer& r, float a) {
         slide = -90.f * (1.f - u);
     }
     if (a <= 0.01f || !g) return;
+    const int recent = m_settings.recentsTab ? static_cast<int>(startList().size()) : 0;
+    if (recent) drawRecentDots(r, 79.f, recent, 0, a);
     const std::string title = fit(m_fTitle, g->name, 860.f);
     textMid(r, m_fTitle, title, 49.f + slide, 113.f, nxui::Color(0.f, 0.05f, 0.1f, 0.5f * a));
     textMid(r, m_fTitle, title, 48.f + slide, 111.f, nxui::Color(1.f, 1.f, 1.f, a));
@@ -387,11 +398,16 @@ void CardsActivity::pebbleNavigate(int move, bool up, bool down, bool a, bool b)
     if (to != from) select(to);
     if (a) {
         press(1, sel());
-        play();
+        pebblePress();
     }
 }
 
 bool CardsActivity::pebbleTouch(float x, float y) {
+    const int recent = m_settings.recentsTab ? static_cast<int>(startList().size()) : 0;
+    if (recent && y >= 64.f && y <= 94.f && std::abs(x - 640.f) < 30.f + 13.f * recent) { // the home and dots
+        goStart(1);
+        return true;
+    }
     if (y > 95.f) return false; // the games: as every style
     if (x >= 40.f && x <= 380.f) {
         if (x < 94.f) switchPage(-1);
@@ -432,7 +448,7 @@ void CardsActivity::drawPebbleLaunch(nxui::Renderer& r) {
     if (g) {
         const float go = easeInOut(t / 0.4f);
         const nxui::Rect middle{640.f - 150.f, 360.f - 150.f, 300.f, 300.f};
-        const nxui::Rect at = lerpRect(m_leaveFrom, middle, go);
+        const nxui::Rect at = lerpRect(m_startAt > 0 ? nxui::Rect{569.f, 246.f, 142.f, 142.f} : m_leaveFrom, middle, go);
         const float jelly = 0.12f * std::sin(t * 30.f) * clamp01((0.75f - t) * 3.f);
         const float grow = smoothstep(0.65f, 0.93f, t);
         const float w = at.width * (1.f + jelly) + grow * 1400.f, h = at.height * (1.f - jelly) + grow * 1100.f;
@@ -450,6 +466,7 @@ void CardsActivity::drawPebbleLaunch(nxui::Renderer& r) {
 }
 
 #include "PebbleLock.inc"
+#include "PebbleStart.inc"
 
 // ---------------------------------------------------------------- live (GIF) wallpapers
 

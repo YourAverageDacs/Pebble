@@ -24,30 +24,110 @@ nxui::Vec2 heldPull(nxui::Vec2 v) {
 }
 
 // How far that way the corner has to go for the whole page to be off.
-float fullPull(const nxui::Vec2& dir) {
-    return 2.f * (std::abs(dir.x) * kPage.width + std::abs(dir.y) * kPage.height) - kPi * 64.f + 40.f;
+float fullPull(const nxui::Rect& page, const nxui::Vec2& dir) {
+    return 2.f * (std::abs(dir.x) * page.width + std::abs(dir.y) * page.height) - kPi * 64.f + 40.f;
 }
 
 // 0 at rest .. 1 off.
-float peeled(const nxui::Vec2& pull) {
+float peeled(const nxui::Rect& page, const nxui::Vec2& pull) {
     const float rest = std::sqrt(kRestPull.x * kRestPull.x + kRestPull.y * kRestPull.y);
     const float len = std::sqrt(pull.x * pull.x + pull.y * pull.y);
-    const float q = (len - rest) / (fullPull(unit(pull)) - rest);
+    const float q = (len - rest) / (fullPull(page, unit(pull)) - rest);
     return q > 0.999f ? 1.f : std::max(0.f, q);
+}
+
+void peelReset(PebblePeel& p, const nxui::Rect& page, bool open) {
+    p = PebblePeel{};
+    p.q = open ? 1.f : 0.f;
+    p.open = open;
+    if (open) {
+        const nxui::Vec2 dir = unit(kRestPull);
+        const float full = fullPull(page, dir);
+        p.pull = {dir.x * full, dir.y * full};
+    }
+}
+
+// The finger: where it pulls is where the corner goes, as fast as it goes.
+// true: just let go far enough (or with a flick, or a tap on the corner).
+template <class In>
+bool peelFinger(PebblePeel& p, const nxui::Rect& page, In& in, float dt, bool canGrab) {
+    const float right = page.x + page.width, top = page.y;
+    if (canGrab && in.touchDown()) { // grab it, wherever it is (also on its way off or back)
+        p.drag = true;
+        p.open = false;
+        p.finger = {in.touchX(), in.touchY()};
+        p.grab = {right + p.pull.x - p.finger.x, top + p.pull.y - p.finger.y};
+        p.grabbed = std::sqrt(p.grab.x * p.grab.x + p.grab.y * p.grab.y) < 280.f;
+        p.vel = {0.f, 0.f};
+    }
+    if (p.drag && in.isTouching()) {
+        const nxui::Vec2 finger{in.touchX(), in.touchY()};
+        const nxui::Vec2 step{finger.x - p.finger.x, finger.y - p.finger.y};
+        p.finger = finger;
+        if (p.grabbed) { // caught near the corner: it settles right under the finger
+            const float keep = std::exp(-std::sqrt(step.x * step.x + step.y * step.y) / 90.f);
+            p.grab = {p.grab.x * keep, p.grab.y * keep};
+        }
+        const nxui::Vec2 was = p.pull;
+        p.pull = heldPull({finger.x + p.grab.x - right, finger.y + p.grab.y - top});
+        if (dt > 0.f) { // how fast the finger has it going
+            const float mix = std::min(1.f, dt * 25.f);
+            p.vel = {p.vel.x + ((p.pull.x - was.x) / dt - p.vel.x) * mix, p.vel.y + ((p.pull.y - was.y) / dt - p.vel.y) * mix};
+        }
+    }
+    if (p.drag && (in.touchUp() || !in.isTouching())) {
+        p.drag = false;
+        const nxui::Vec2 dir = unit(p.pull);
+        const float along = p.vel.x * dir.x + p.vel.y * dir.y;
+        const float reach = std::sqrt(p.pull.x * p.pull.x + p.pull.y * p.pull.y);
+        const bool tapped = std::abs(in.touchDeltaX()) < 20.f && std::abs(in.touchDeltaY()) < 20.f
+                            && in.touchStartX() > right - 240.f && in.touchStartY() < top + 230.f;
+        if (tapped || (along > -350.f && reach + along * 0.22f > 440.f)) {
+            p.open = true;
+            p.fling = std::clamp(along, tapped ? 300.f : 900.f, 5000.f);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Let go: it carries on off, gathering speed, or falls back.
+void peelSettle(PebblePeel& p, const nxui::Rect& page, float dt, bool motion) {
+    if (!p.drag) {
+        if (p.open) {
+            const nxui::Vec2 dir = unit(p.pull);
+            const float full = fullPull(page, dir);
+            float reach = std::sqrt(p.pull.x * p.pull.x + p.pull.y * p.pull.y);
+            p.fling = std::min(5000.f, p.fling + 4500.f * dt);
+            reach = motion ? std::min(full, reach + p.fling * dt) : full;
+            p.pull = {dir.x * reach, dir.y * reach};
+        } else if (!motion) {
+            p.pull = kRestPull;
+            p.vel = {0.f, 0.f};
+        } else { // falls back, keeping the speed it was let go with
+            for (float left = std::min(dt, 0.1f); left > 0.f; left -= 1.f / 120.f) {
+                const float h = std::min(left, 1.f / 120.f);
+                p.vel.x += ((kRestPull.x - p.pull.x) * 121.f - p.vel.x * 22.f) * h;
+                p.vel.y += ((kRestPull.y - p.pull.y) * 121.f - p.vel.y * 22.f) * h;
+                p.pull = heldPull({p.pull.x + p.vel.x * h, p.pull.y + p.vel.y * h});
+            }
+        }
+    }
+    p.q = peeled(page, p.pull);
 }
 
 using Poly = std::vector<nxui::Vec2>;
 
 // The page's outline, round corners, clockwise from the top left.
-Poly pageOutline() {
+Poly pageOutline(const nxui::Rect& rect, float radius) {
     Poly out;
-    const float l = kPage.x + kPageRadius, t = kPage.y + kPageRadius;
-    const float rt = kPage.x + kPage.width - kPageRadius, b = kPage.y + kPage.height - kPageRadius;
+    const float l = rect.x + radius, t = rect.y + radius;
+    const float rt = rect.x + rect.width - radius, b = rect.y + rect.height - radius;
     const nxui::Vec2 mids[4] = {{l, t}, {rt, t}, {rt, b}, {l, b}};
     for (int c = 0; c < 4; ++c)
         for (int i = 0; i <= 6; ++i) {
             const float at = kPi + kPi * 0.5f * (static_cast<float>(c) + static_cast<float>(i) / 6.f);
-            out.push_back({mids[c].x + kPageRadius * std::cos(at), mids[c].y + kPageRadius * std::sin(at)});
+            out.push_back({mids[c].x + radius * std::cos(at), mids[c].y + radius * std::sin(at)});
         }
     return out;
 }
@@ -80,144 +160,25 @@ void fillPoly(nxui::Renderer& r, const nxui::Texture* tex, const Poly& poly, At 
         r.drawTriangleEx(tex, p, uv, c);
     }
 }
-}
 
-void CardsActivity::resetPeel(bool open) {
-    m_peel = open ? 1.f : 0.f;
-    m_peelOpen = open;
-    m_peelDrag = false;
-    m_pull = kRestPull;
-    if (open) {
-        const nxui::Vec2 dir = unit(kRestPull);
-        const float full = fullPull(dir);
-        m_pull = {dir.x * full, dir.y * full};
-    }
-    m_pullVel = {0.f, 0.f};
-    m_fling = 0.f;
-    m_revealAt = -100.f;
-}
+// A page with its corner at `pull`: the picture still flat, what's printed on
+// it, then the part curling over a roller and lying back.
+struct PeelFace {
+    nxui::Rect page;
+    float radius;
+    const nxui::Texture* pic; // nullptr: deep blue
+    float zoom, panX, panY;
+};
 
-// The page follows the finger: where it pulls is where the corner goes, as fast as it goes.
-// Let go far enough (or with a flick) and it carries on off; otherwise it falls back.
-bool CardsActivity::pebbleLockGate(float dt) {
-    auto& in = app().input();
-    using B = nxui::Button;
-    bool password = false;
-#ifdef SWITCHU_MENU
-    password = m_pwSet || m_pwSetup;
-#endif
-    if (password && m_peelOpen && m_peel >= 1.f) return false; // the password's turn
-    const float right = kPage.x + kPage.width, top = kPage.y;
-    if (m_lockIn > 0.25f) {
-        if (in.touchDown()) { // grab it, wherever it is (also on its way off or back)
-            m_peelDrag = true;
-            m_peelOpen = false;
-            m_fingerAt = {in.touchX(), in.touchY()};
-            m_grab = {right + m_pull.x - m_fingerAt.x, top + m_pull.y - m_fingerAt.y};
-            m_grabbed = std::sqrt(m_grab.x * m_grab.x + m_grab.y * m_grab.y) < 280.f;
-            m_pullVel = {0.f, 0.f};
-        }
-        if (m_peelDrag && in.isTouching()) {
-            const nxui::Vec2 finger{in.touchX(), in.touchY()};
-            const nxui::Vec2 step{finger.x - m_fingerAt.x, finger.y - m_fingerAt.y};
-            m_fingerAt = finger;
-            if (m_grabbed) { // caught near the corner: it settles right under the finger
-                const float keep = std::exp(-std::sqrt(step.x * step.x + step.y * step.y) / 90.f);
-                m_grab = {m_grab.x * keep, m_grab.y * keep};
-            }
-            const nxui::Vec2 was = m_pull;
-            m_pull = heldPull({finger.x + m_grab.x - right, finger.y + m_grab.y - top});
-            if (dt > 0.f) { // how fast the finger has it going
-                const float mix = std::min(1.f, dt * 25.f);
-                m_pullVel = {m_pullVel.x + ((m_pull.x - was.x) / dt - m_pullVel.x) * mix,
-                             m_pullVel.y + ((m_pull.y - was.y) / dt - m_pullVel.y) * mix};
-            }
-        }
-        if (m_peelDrag && (in.touchUp() || !in.isTouching())) {
-            m_peelDrag = false;
-            const nxui::Vec2 dir = unit(m_pull);
-            const float along = m_pullVel.x * dir.x + m_pullVel.y * dir.y;
-            const float reach = std::sqrt(m_pull.x * m_pull.x + m_pull.y * m_pull.y);
-            const bool tapped = std::abs(in.touchDeltaX()) < 20.f && std::abs(in.touchDeltaY()) < 20.f
-                                && in.touchStartX() > 1000.f && in.touchStartY() < 260.f;
-            if (tapped || (along > -350.f && reach + along * 0.22f > 440.f)) {
-                m_peelOpen = true;
-                m_fling = std::clamp(along, tapped ? 300.f : 900.f, 5000.f);
-                m_audio.play("activation");
-            }
-        }
-        if (!m_peelOpen) {
-            bool pressed = false;
-            for (B b : {B::A, B::B, B::X, B::Y, B::L, B::R, B::ZL, B::ZR, B::Plus, B::Minus,
-                        B::DUp, B::DDown, B::DLeft, B::DRight})
-                pressed |= in.isDown(b);
-            if (pressed) {
-                m_peelOpen = true;
-                m_peelDrag = false;
-                m_fling = 300.f;
-                m_audio.play("activation");
-            }
-        }
-    }
-    if (!m_peelDrag) {
-        if (m_peelOpen) { // carries on the way it was going, gathering speed
-            const nxui::Vec2 dir = unit(m_pull);
-            const float full = fullPull(dir);
-            float reach = std::sqrt(m_pull.x * m_pull.x + m_pull.y * m_pull.y);
-            m_fling = std::min(5000.f, m_fling + 4500.f * dt);
-            reach = m_settings.motion ? std::min(full, reach + m_fling * dt) : full;
-            m_pull = {dir.x * reach, dir.y * reach};
-        } else if (!m_settings.motion) {
-            m_pull = kRestPull;
-            m_pullVel = {0.f, 0.f};
-        } else { // falls back, keeping the speed it was let go with
-            for (float left = std::min(dt, 0.1f); left > 0.f; left -= 1.f / 120.f) {
-                const float h = std::min(left, 1.f / 120.f);
-                m_pullVel.x += ((kRestPull.x - m_pull.x) * 121.f - m_pullVel.x * 22.f) * h;
-                m_pullVel.y += ((kRestPull.y - m_pull.y) * 121.f - m_pullVel.y * 22.f) * h;
-                m_pull = heldPull({m_pull.x + m_pullVel.x * h, m_pull.y + m_pullVel.y * h});
-            }
-        }
-    }
-    m_peel = peeled(m_pull);
-    if (!password && m_peelOpen && m_peel >= 1.f && m_unlockT < 0.f) beginUnlock();
-    return true;
-}
-
-void CardsActivity::drawPebbleLock(nxui::Renderer& r) {
-    if (!m_peelFonts) {
-        m_peelFonts = true;
-        const std::string fonts = std::string(kAssets) + "fonts/";
-        m_fPeelTime.load(app().gpu(), app().renderer(), fonts + "Inter-500.ttf", 128);
-        m_fPeelDate.load(app().gpu(), app().renderer(), fonts + "Inter-500.ttf", 40);
-    }
-    drawPebbleSky(r); // what's under the page
-
-    const float q = clamp01(m_peel);
-    const float cover = 1.f - smoothstep(0.7f, 1.f, q); // the frame, gone once the page is
-    const Poly page = pageOutline();
-    const float right = kPage.x + kPage.width, bottom = kPage.y + kPage.height;
-
-    // The dark surround, its inside corners round.
-    if (cover > 0.f) {
-        const nxui::Color dark(0.015f, 0.02f, 0.03f, cover);
-        r.drawRect({0.f, 0.f, 1280.f, kPage.y}, dark);
-        r.drawRect({0.f, bottom, 1280.f, 720.f - bottom}, dark);
-        r.drawRect({0.f, kPage.y, kPage.x, kPage.height}, dark);
-        r.drawRect({right, kPage.y, 1280.f - right, kPage.height}, dark);
-        const nxui::Vec2 corners[4] = {{kPage.x, kPage.y}, {right, kPage.y}, {right, bottom}, {kPage.x, bottom}};
-        for (int c = 0; c < 4; ++c)
-            for (int i = 0; i < 6; ++i)
-                r.drawTriangle(corners[c], page[(size_t)(c * 7 + i)], page[(size_t)(c * 7 + i + 1)], dark);
-    }
-
-    // Where the corner has got to, and the fold that takes it there: the page
-    // curls over a roller and lies back on itself.
-    const float breathe = m_settings.motion && !m_peelDrag ? std::sin(m_decoTime * 2.f) * 7.f * (1.f - clamp01(q * 8.f)) : 0.f;
-    const nxui::Vec2 corner{right, kPage.y};
-    const nxui::Vec2 tip{corner.x + m_pull.x - breathe, corner.y + m_pull.y + breathe * 0.8f};
+template <class Print>
+void drawPeeled(nxui::Renderer& r, const PeelFace& f, const PebblePeel& peel, float breathe, Print print) {
+    const nxui::Rect& rect = f.page;
+    const float q = clamp01(peel.q);
+    const Poly page = pageOutline(rect, f.radius);
+    const nxui::Vec2 corner{rect.x + rect.width, rect.y};
+    const nxui::Vec2 tip{corner.x + peel.pull.x - breathe, corner.y + peel.pull.y + breathe * 0.8f};
     const float dx = corner.x - tip.x, dy = corner.y - tip.y;
-    const float length = std::sqrt(dx * dx + dy * dy);
+    const float length = std::max(1.f, std::sqrt(dx * dx + dy * dy));
     const nxui::Vec2 n{dx / length, dy / length};
     const float roll = std::min(14.f + length * 0.05f, std::min(64.f, length / (kPi * 1.6f)));
     const float fold = corner.x * n.x + corner.y * n.y - (length + kPi * roll) * 0.5f; // the fold line, along n
@@ -230,18 +191,19 @@ void CardsActivity::drawPebbleLock(nxui::Renderer& r) {
         return nxui::Vec2{p.x + n.x * by, p.y + n.y * by};
     };
 
-    const nxui::Texture* pic = m_lockTex && m_lockTex->valid() ? m_lockTex.get() : nullptr;
+    const nxui::Texture* pic = f.pic;
     const float tw = pic ? static_cast<float>(pic->width()) : 1.f, th = pic ? static_cast<float>(pic->height()) : 1.f;
-    const float fill = pic ? std::max(kPage.width / tw, kPage.height / th) : 1.f;
+    const float fill = (pic ? std::max(rect.width / tw, rect.height / th) : 1.f) * f.zoom;
+    const float offX = f.panX * std::max(0.f, tw - rect.width / fill), offY = f.panY * std::max(0.f, th - rect.height / fill);
     auto face = [&](const nxui::Vec2& p, nxui::Vec2& uv, nxui::Color& c, float light) {
         if (pic) {
-            uv = {((p.x - (kPage.x + kPage.width * 0.5f)) / fill + tw * 0.5f) / tw,
-                  ((p.y - (kPage.y + kPage.height * 0.5f)) / fill + th * 0.5f) / th};
+            uv = {((p.x - (rect.x + rect.width * 0.5f)) / fill + tw * 0.5f + offX) / tw,
+                  ((p.y - (rect.y + rect.height * 0.5f)) / fill + th * 0.5f + offY) / th};
             c = nxui::Color(light, light, light, 1.f);
-        } else { // no picture chosen: deep blue
-            const float k = clamp01((p.y - kPage.y) / kPage.height);
+        } else { // no picture: deep blue
+            const float k = clamp01((p.y - rect.y) / rect.height);
             uv = {0.f, 0.f};
-            c = nxui::Color((0.05f - 0.03f * k) * light, (0.13f - 0.09f * k) * light, (0.26f - 0.18f * k) * light, 1.f);
+            c = nxui::Color((0.08f - 0.05f * k) * light, (0.24f - 0.17f * k) * light, (0.45f - 0.3f * k) * light, 1.f);
         }
     };
 
@@ -250,38 +212,7 @@ void CardsActivity::drawPebbleLock(nxui::Renderer& r) {
         p = s;
         face(s, uv, c, 1.f);
     });
-
-    // The clock and the date, bottom left, printed on the page: gone as it lifts.
-    const float ink = easeOut(m_lockIn) * (1.f - smoothstep(0.04f, 0.3f, q));
-    if (ink > 0.01f) {
-        std::string time = m_clock, half;
-        const size_t space = time.find(' ');
-        if (space != std::string::npos) {
-            half = time.substr(space + 1);
-            time.erase(space);
-        }
-        char date[48] = "";
-        const std::time_t now = std::time(nullptr);
-        if (const std::tm* tm = std::localtime(&now)) {
-            static const char* const kDays[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
-            static const char* const kMonths[] = {"January", "February", "March", "April", "May", "June", "July",
-                                                  "August", "September", "October", "November", "December"};
-            std::snprintf(date, sizeof(date), "%s %d (%s)", tr(kMonths[tm->tm_mon]).c_str(), tm->tm_mday,
-                          tr(kDays[tm->tm_wday]).c_str());
-        }
-        const float x = kPage.x + 52.f;
-        const nxui::Color shade(0.f, 0.f, 0.f, 0.45f * ink), white(1.f, 1.f, 1.f, ink);
-        textMid(r, m_fPeelDate, date, x + 7.f, 526.f + 2.f, shade);
-        textMid(r, m_fPeelDate, date, x + 5.f, 526.f, white);
-        textMid(r, m_fPeelTime, time, x + 2.f, 610.f + 3.f, shade);
-        textMid(r, m_fPeelTime, time, x, 610.f, white);
-        if (!half.empty()) {
-            const float after = x + measured(m_fPeelTime, time).x + 16.f;
-            textMid(r, m_fPeelDate, half, after + 2.f, 634.f + 2.f, shade);
-            textMid(r, m_fPeelDate, half, after, 634.f, white);
-        }
-    }
-    if (cover > 0.f) r.drawRoundedRectOutline(kPage, nxui::Color(0.75f, 0.82f, 0.9f, 0.4f * cover), kPageRadius, 2.f);
+    print();
 
     if (q < 1.f) {
         // The shadow in the opening, under the curl.
@@ -351,8 +282,179 @@ void CardsActivity::drawPebbleLock(nxui::Renderer& r) {
         }
     }
 
+}
+}
+
+namespace {
+nxui::Rect lockPage(int border) { return border == 2 ? nxui::Rect{0.f, 0.f, 1280.f, 720.f} : kPage; }
+
+// Where the edge colours are taken, clockwise from the top left.
+constexpr int kEdgeX = 24, kEdgeY = 14;
+nxui::Vec2 edgePoint(const nxui::Rect& b, int i, int& side) {
+    if (i <= kEdgeX) return side = 0, nxui::Vec2{b.x + b.width * i / kEdgeX, b.y};
+    i -= kEdgeX + 1;
+    if (i <= kEdgeY) return side = 1, nxui::Vec2{b.x + b.width, b.y + b.height * i / kEdgeY};
+    i -= kEdgeY + 1;
+    if (i <= kEdgeX) return side = 2, nxui::Vec2{b.x + b.width * (kEdgeX - i) / kEdgeX, b.y + b.height};
+    i -= kEdgeX + 1;
+    return side = 3, nxui::Vec2{b.x, b.y + b.height * (kEdgeY - i) / kEdgeY};
+}
+constexpr int kEdgePoints = 2 * (kEdgeX + 1) + 2 * (kEdgeY + 1);
+}
+
+// The colours just inside the lock picture's edge, as it lies on the page.
+void CardsActivity::readLockEdge(const std::uint8_t* rgba, int w, int h) {
+    m_lockEdge.clear();
+    if (!rgba || w <= 0 || h <= 0) return;
+    const float fill = std::max(kPage.width / w, kPage.height / h);
+    const int reach = std::max(2, static_cast<int>(28.f / fill));
+    for (int i = 0; i < kEdgePoints; ++i) {
+        int side = 0;
+        const nxui::Vec2 p = edgePoint(kPage, i, side);
+        const int cx = static_cast<int>((p.x - (kPage.x + kPage.width * 0.5f)) / fill + w * 0.5f);
+        const int cy = static_cast<int>((p.y - (kPage.y + kPage.height * 0.5f)) / fill + h * 0.5f);
+        long long sum[3] = {0, 0, 0}, count = 0;
+        for (int dy = -reach; dy <= reach; dy += 2)
+            for (int dx = -reach; dx <= reach; dx += 2) {
+                const size_t at = (static_cast<size_t>(std::clamp(cy + dy, 0, h - 1)) * w + std::clamp(cx + dx, 0, w - 1)) * 4;
+                for (int c = 0; c < 3; ++c) sum[c] += rgba[at + c];
+                ++count;
+            }
+        const float k = 1.f / (255.f * static_cast<float>(count));
+        m_lockEdge.push_back(nxui::Color(sum[0] * k, sum[1] * k, sum[2] * k, 1.f));
+    }
+}
+
+void CardsActivity::resetPeel(bool open) {
+    peelReset(m_lockPeel, lockPage(m_settings.lockBorder), open);
+    m_revealAt = -100.f;
+}
+
+// The page follows the finger. Let go far enough (or with a flick) and it
+// carries on off; otherwise it falls back.
+bool CardsActivity::pebbleLockGate(float dt) {
+    auto& in = app().input();
+    using B = nxui::Button;
+    bool password = false;
 #ifdef SWITCHU_MENU
-    if ((m_pwSet || m_pwSetup) && m_peelOpen) { // the password, over the wallpaper
+    password = m_pwSet || m_pwSetup;
+#endif
+    if (password && m_lockPeel.open && m_lockPeel.q >= 1.f) return false; // the password's turn
+    const nxui::Rect page = lockPage(m_settings.lockBorder);
+    if (m_lockIn > 0.25f) {
+        if (peelFinger(m_lockPeel, page, in, dt, true)) m_audio.play("activation");
+        if (!m_lockPeel.open) {
+            bool pressed = false;
+            for (B b : {B::A, B::B, B::X, B::Y, B::L, B::R, B::ZL, B::ZR, B::Plus, B::Minus,
+                        B::DUp, B::DDown, B::DLeft, B::DRight})
+                pressed |= in.isDown(b);
+            if (pressed) {
+                m_lockPeel.open = true;
+                m_lockPeel.drag = false;
+                m_lockPeel.fling = 300.f;
+                m_audio.play("activation");
+            }
+        }
+    }
+    peelSettle(m_lockPeel, page, dt, m_settings.motion);
+    if (!password && m_lockPeel.open && m_lockPeel.q >= 1.f && m_unlockT < 0.f) beginUnlock();
+    return true;
+}
+
+void CardsActivity::drawPebbleLock(nxui::Renderer& r) {
+    if (!m_peelFonts) {
+        m_peelFonts = true;
+        const std::string fonts = std::string(kAssets) + "fonts/";
+        m_fPeelTime.load(app().gpu(), app().renderer(), fonts + "Inter-500.ttf", 128);
+        m_fPeelDate.load(app().gpu(), app().renderer(), fonts + "Inter-500.ttf", 40);
+    }
+    drawPebbleSky(r); // what's under the page
+
+    const int border = m_settings.lockBorder;
+    const nxui::Rect rect = lockPage(border);
+    const float radius = border == 2 ? 0.f : kPageRadius;
+    const float q = clamp01(m_lockPeel.q);
+    const float cover = 1.f - smoothstep(0.7f, 1.f, q); // the frame, gone once the page is
+    const float right = rect.x + rect.width, bottom = rect.y + rect.height;
+    const nxui::Texture* pic = m_lockTex && m_lockTex->valid() ? m_lockTex.get() : nullptr;
+
+    if (cover > 0.f && border != 2) { // the surround, its inside corners round
+        const Poly page = pageOutline(rect, radius);
+        const nxui::Vec2 corners[4] = {{rect.x, rect.y}, {right, rect.y}, {right, bottom}, {rect.x, bottom}};
+        if (border == 1 && pic && static_cast<int>(m_lockEdge.size()) == kEdgePoints) {
+            // The picture's own edge colours, run out to the screen's edge.
+            auto out = [&](const nxui::Vec2& p) {
+                return nxui::Vec2{(p.x - rect.x) * 1280.f / rect.width, (p.y - rect.y) * 720.f / rect.height};
+            };
+            const nxui::Vec2 none[3] = {{0.f, 0.f}, {0.f, 0.f}, {0.f, 0.f}};
+            auto with = [&](int i, float light) {
+                const nxui::Color& c = m_lockEdge[(size_t)i];
+                return nxui::Color(c.r * light, c.g * light, c.b * light, cover);
+            };
+            for (int i = 0; i < kEdgePoints; ++i) {
+                const int j = (i + 1) % kEdgePoints;
+                int sideA = 0, sideB = 0;
+                const nxui::Vec2 a = edgePoint(rect, i, sideA), b = edgePoint(rect, j, sideB);
+                if (sideA != sideB) continue; // (a corner: the sides beside it meet there)
+                const nxui::Vec2 one[3] = {a, b, out(b)}, two[3] = {a, out(b), out(a)};
+                const nxui::Color c1[3] = {with(i, 1.f), with(j, 1.f), with(j, 0.82f)};
+                const nxui::Color c2[3] = {with(i, 1.f), with(j, 0.82f), with(i, 0.82f)};
+                r.drawTriangleEx(nullptr, one, none, c1);
+                r.drawTriangleEx(nullptr, two, none, c2);
+            }
+            const int at[4] = {0, kEdgeX + 1, kEdgeX + kEdgeY + 2, 2 * kEdgeX + kEdgeY + 3};
+            for (int c = 0; c < 4; ++c)
+                for (int i = 0; i < 6; ++i)
+                    r.drawTriangle(corners[c], page[(size_t)(c * 7 + i)], page[(size_t)(c * 7 + i + 1)], with(at[c], 1.f));
+        } else {
+            const nxui::Color dark(0.015f, 0.02f, 0.03f, cover);
+            r.drawRect({0.f, 0.f, 1280.f, rect.y}, dark);
+            r.drawRect({0.f, bottom, 1280.f, 720.f - bottom}, dark);
+            r.drawRect({0.f, rect.y, rect.x, rect.height}, dark);
+            r.drawRect({right, rect.y, 1280.f - right, rect.height}, dark);
+            for (int c = 0; c < 4; ++c)
+                for (int i = 0; i < 6; ++i)
+                    r.drawTriangle(corners[c], page[(size_t)(c * 7 + i)], page[(size_t)(c * 7 + i + 1)], dark);
+        }
+    }
+
+    const float breathe = m_settings.motion && !m_lockPeel.drag ? std::sin(m_decoTime * 2.f) * 7.f * (1.f - clamp01(q * 8.f)) : 0.f;
+    drawPeeled(r, {rect, radius, pic, 1.f, 0.f, 0.f}, m_lockPeel, breathe, [&]() {
+        // The clock and the date, bottom left, printed on the page: gone as it lifts.
+        const float ink = easeOut(m_lockIn) * (1.f - smoothstep(0.04f, 0.3f, q));
+        if (ink > 0.01f) {
+            std::string time = m_clock, half;
+            const size_t space = time.find(' ');
+            if (space != std::string::npos) {
+                half = time.substr(space + 1);
+                time.erase(space);
+            }
+            char date[48] = "";
+            const std::time_t now = std::time(nullptr);
+            if (const std::tm* tm = std::localtime(&now)) {
+                static const char* const kDays[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+                static const char* const kMonths[] = {"January", "February", "March", "April", "May", "June", "July",
+                                                      "August", "September", "October", "November", "December"};
+                std::snprintf(date, sizeof(date), "%s %d (%s)", tr(kMonths[tm->tm_mon]).c_str(), tm->tm_mday,
+                              tr(kDays[tm->tm_wday]).c_str());
+            }
+            const float x = kPage.x + 52.f;
+            const nxui::Color shade(0.f, 0.f, 0.f, 0.45f * ink), white(1.f, 1.f, 1.f, ink);
+            textMid(r, m_fPeelDate, date, x + 7.f, 526.f + 2.f, shade);
+            textMid(r, m_fPeelDate, date, x + 5.f, 526.f, white);
+            textMid(r, m_fPeelTime, time, x + 2.f, 610.f + 3.f, shade);
+            textMid(r, m_fPeelTime, time, x, 610.f, white);
+            if (!half.empty()) {
+                const float after = x + measured(m_fPeelTime, time).x + 16.f;
+                textMid(r, m_fPeelDate, half, after + 2.f, 634.f + 2.f, shade);
+                textMid(r, m_fPeelDate, half, after, 634.f, white);
+            }
+        }
+        if (cover > 0.f && border == 0) r.drawRoundedRectOutline(rect, nxui::Color(0.75f, 0.82f, 0.9f, 0.4f * cover), radius, 2.f);
+    });
+
+#ifdef SWITCHU_MENU
+    if ((m_pwSet || m_pwSetup) && m_lockPeel.open) { // the password, over the wallpaper
         const float a = smoothstep(0.75f, 1.f, q);
         if (a > 0.01f) {
             const nxui::Rect panel{250.f, 236.f, 780.f, 250.f};

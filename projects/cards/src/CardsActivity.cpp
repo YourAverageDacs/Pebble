@@ -972,6 +972,7 @@ bool CardsActivity::onCreate() {
 #endif
     m_pictureScale = std::max(1.f, app().gpu().scale()); // (before the workers read it)
     // Three picture threads: five at once kept the SD card too busy (HOME froze).
+    m_smallCards = pebble();
     for (int i = 0; i < 3; ++i)
         m_threads.emplace_back([this, i]() {
             try {
@@ -993,6 +994,10 @@ bool CardsActivity::onCreate() {
     // each card shows its cover at once, the full one fades in over it.
     std::vector<std::uint64_t> thumbIds;
     for (const Game& g : games()) thumbIds.push_back(g.id);
+    if (pebble()) // (Pebble keeps every page's pictures ready)
+        for (int p = 0; p < pageCount(); ++p)
+            for (const Game& g : pageGames(p))
+                if (std::find(thumbIds.begin(), thumbIds.end(), g.id) == thumbIds.end()) thumbIds.push_back(g.id);
     m_thumbsJob = std::async(std::launch::async, [thumbIds]() {
         offScreenCore();
         std::vector<ThumbPixels> out;
@@ -1203,7 +1208,7 @@ void CardsActivity::pictureArrived() {
 // a game, a picture fading in, a notice, the lock screen coming or going...
 bool CardsActivity::wantsFullRate() const {
     if (m_leaving || m_returnTex || m_moving || m_dragging || m_musicVolDrag) return true;
-    if (animating() || pebbleLive() || pebbleMoving()) return true; // a live wallpaper, or bubbles on the move
+    if (animating() || pebbleLive() || pebbleMoving() || startShown()) return true; // a live wallpaper, or bubbles on the move
     if (m_wakeStart && m_wakePresentedFrames < 3) return true; // (LockFramePresented counts real frames)
     for (float v : {m_intro, m_pageIn, m_detailIn, m_sheen, m_menuIn, m_taskIn, m_logIn, m_pressT, m_bgFade,
                     m_sheetIn, m_sheetRowsIn, m_quickIn, m_powerIn, m_dotsIn, m_optIn, m_pickIn, m_musicIn,
@@ -1521,7 +1526,8 @@ void CardsActivity::worker(int index) {
         const Game look = forLookup(job.game); // (renamed: its pictures are found by its real name)
         std::vector<std::uint8_t> data;
         // Covers, backgrounds and icons as shown last time (by size, box art, SteamGridDB or not).
-        const int shownW = job.what == kCard     ? static_cast<int>(300.f * m_pictureScale)
+        const int cardW = static_cast<int>((m_smallCards.load() ? 220.f : 300.f) * m_pictureScale);
+        const int shownW = job.what == kCard     ? cardW
                          : job.what == kIcon     ? static_cast<int>(160.f * m_pictureScale)
                                                  : 1280;
         const std::string shown =
@@ -1576,7 +1582,7 @@ void CardsActivity::worker(int index) {
                 // cards as drawn.
                 const int maxW = job.what == kLaunch ? 1280
                                : job.what == kIcon ? static_cast<int>(160.f * m_pictureScale)
-                               : job.what == kCard ? static_cast<int>(300.f * m_pictureScale) // drawn ~250 wide
+                               : job.what == kCard ? cardW // drawn ~250 wide
                                : done.kind == ArtKind::Icon ? 32
                                                             : 1280;
                 if (job.what == kBackground || job.what == kLaunch) scaleDown(done.rgba, w, h, maxW);
@@ -1678,6 +1684,7 @@ bool CardsActivity::reserveArtwork(std::uint64_t bytes) {
 }
 
 void CardsActivity::wantArt() {
+    if (pebble()) return startWantArt();
     auto& page = games();
     std::vector<Job> jobs;
     auto add = [&](int i, int what) {
@@ -1805,7 +1812,8 @@ void CardsActivity::takeArt() {
                     : d.what == kIcon       ? &it->second.iconAsked
                     : d.what == kCard       ? &it->second.cardAsked
                                             : nullptr;
-        if (d.what != kLaunch && d.id != selected && !(m_locked && d.id == m_lockGameId)) {
+        // (Pebble keeps what arrives, for whichever page it is: it stays ready.)
+        if (!pebble() && d.what != kLaunch && d.id != selected && !(m_locked && d.id == m_lockGameId)) {
             const auto& page = games();
             const auto found = std::find_if(page.begin(), page.end(), [&](const Game& g) { return g.id == d.id; });
             const int distance = found == page.end() ? 10000 : std::abs(static_cast<int>(found - page.begin()) - sel());
@@ -1877,7 +1885,8 @@ void CardsActivity::takeArt() {
             it->second.cardIn = m_time;
             // Its very small copy stays under it (drawCards): a cover let go shows
             // that until it's back, never a blank card.
-            if (!d.small.empty() && (d.kind == ArtKind::Grid || d.kind == ArtKind::Box) && !m_thumbs.count(d.id)) {
+            if (!d.small.empty() && (d.kind == ArtKind::Grid || d.kind == ArtKind::Box || (pebble() && d.kind != ArtKind::Banner))
+                && !m_thumbs.count(d.id)) {
                 auto small = std::make_unique<nxui::Texture>();
                 if (reserveArtwork(65536) && small->loadFromPixels(app().gpu(), app().renderer(), d.small.data(), d.sw, d.sh))
                     m_thumbs[d.id] = {std::move(small), m_time, d.kind, seedOf(d.small.data(), d.sw, d.sh)};
@@ -4267,7 +4276,7 @@ bool CardsActivity::updateLock(float dt) {
                 m_audio.play("hide_modal");
                 return true;
             }
-            if (pebble() && !m_pwSetup && m_pw.presses.empty()) m_peelOpen = false; // the page back down
+            if (pebble() && !m_pwSetup && m_pw.presses.empty()) m_lockPeel.open = false; // the page back down
             m_pw.presses.clear();
             m_audio.play("hide_modal");
         }
@@ -4844,11 +4853,11 @@ void CardsActivity::handleHome() {
             return;
         }
         if (m_pwSet) {
-            if (pebble()) m_peelOpen = true;
+            if (pebble()) m_lockPeel.open = true;
             return;
         }
 #endif
-        if (pebble()) { m_peelOpen = true; return; }
+        if (pebble()) { m_lockPeel.open = true; return; }
         if (m_unlockT < 0.f) beginUnlock();
         return;
     }
@@ -4966,8 +4975,13 @@ void CardsActivity::openOptions() {
         pictures.back().glyph = "restart";
         pictures.push_back(action("Card picture", [this, g]() { openTitlePicker(g, true); }));
         pictures.back().glyph = "copy";
-        pictures.push_back(action("Background picture", [this, g]() { openTitlePicker(g, false, {}, true); }));
+        pictures.push_back(action(pebble() ? "Start screen picture" : "Background picture",
+                                  [this, g]() { openTitlePicker(g, false, {}, true); }));
         pictures.back().glyph = "sun";
+        if (pebble()) {
+            pictures.push_back(action("Start button picture", [this, g]() { openTitlePicker(g, false, {}, false, true); }));
+            pictures.back().glyph = "photo";
+        }
         pictures.push_back(action("Resize and crop the card picture", [this, g]() { openFit(g, false); }));
         pictures.back().glyph = "photo";
         pictures.push_back(action("Resize and crop the background", [this, g]() { openFit(g, true); }));
@@ -5932,10 +5946,11 @@ void CardsActivity::welcomeBack(const Game& g) {
     if (e.when.emplace(ach::key(g.id, "back"), now).second) ach::save(e);
 }
 
-void CardsActivity::openTitlePicker(const Game& g, bool cover, const std::string& query, bool hero) {
+void CardsActivity::openTitlePicker(const Game& g, bool cover, const std::string& query, bool hero, bool start) {
     if (m_pickJob.valid()) m_pickJob.wait(); // (only one: the last one's still finishing)
     m_pickCover = cover && !hero;
     m_pickHero = hero;
+    m_pickStart = start;
     m_pickWall = 0;
     m_pickGame = g;
     m_pickQuery = query;
@@ -5943,12 +5958,15 @@ void CardsActivity::openTitlePicker(const Game& g, bool cover, const std::string
     m_pickTex.clear();
     m_pickSel = 0;
     const std::string key = m_key;
-    m_pickJob = std::async(std::launch::async, [g, key, cover, query, hero]() {
+    m_pickJob = std::async(std::launch::async, [g, key, cover, query, hero, start]() {
         offScreenCore();
         const Game look = forLookup(g);
         std::vector<TitleChoice> choices = hero    ? heroChoices(look, key, 11, query)
                                          : cover   ? coverChoices(look, key, 15, query)
+                                         : start   ? coverChoices(look, key, 9, query)
                                                    : titleChoices(look, key, 22, query);
+        if (start) // the Start button takes a cover or a wide picture
+            for (TitleChoice& c : heroChoices(look, key, 6, query)) choices.push_back(std::move(c));
         TitleChoice own; // its own icon first
         own.own = true;
         const std::vector<std::uint8_t> icon = gameIcon(g);
@@ -5965,7 +5983,7 @@ void CardsActivity::openTitlePicker(const Game& g, bool cover, const std::string
             std::vector<TitleChoice> mine = myPictures(8);
             choices.insert(choices.begin() + 1, std::make_move_iterator(mine.begin()), std::make_move_iterator(mine.end()));
         }
-        const size_t most = hero ? 12 : cover ? 16 : static_cast<size_t>(kPickCols * kPickRows);
+        const size_t most = hero ? 12 : cover || start ? 16 : static_cast<size_t>(kPickCols * kPickRows);
         if (choices.size() > most) choices.resize(most);
         threadDone();
         return choices;
@@ -6060,7 +6078,7 @@ void CardsActivity::pickChoice(int index) {
     TitleChoice c = m_pickChoices[(size_t)index];
     c.rgba.clear();
     const Game g = m_pickGame;
-    const bool cover = m_pickCover, hero = m_pickHero;
+    const bool cover = m_pickCover, hero = m_pickHero, start = m_pickStart;
     if (cover && g.homebrew && g.fullCard == c.own) { // an app's cover is drawn as a game's card
         const std::string key = g.path.empty() ? idText(g.id) : g.path;
         auto& list = m_settings.fullCards;
@@ -6072,18 +6090,22 @@ void CardsActivity::pickChoice(int index) {
     m_pickSaveId = g.id;
     m_pickSaveCover = cover;
     m_pickSaveHero = hero;
+    m_pickSaveStart = start;
     m_pickSaveTooBig = false;
     bool* tooBig = &m_pickSaveTooBig; // (read once the save is done)
-    m_pickSave = std::async(std::launch::async, [g, c, cover, hero, tooBig]() {
+    m_pickSave = std::async(std::launch::async, [g, c, cover, hero, start, tooBig]() {
         offScreenCore();
         const TitleChoice* pick = c.own ? nullptr : &c;
-        const bool ok = hero ? chooseHeroArt(g, pick, tooBig) : cover ? chooseCoverArt(g, pick, tooBig) : chooseTitleArt(g, pick);
+        const bool ok = start   ? chooseStartArt(g, pick, tooBig)
+                        : hero  ? chooseHeroArt(g, pick, tooBig)
+                        : cover ? chooseCoverArt(g, pick, tooBig)
+                                : chooseTitleArt(g, pick);
         threadDone();
         return ok;
     });
     m_pickOpen = false;
     m_audio.play("activation");
-    if (!cover && !hero && !m_settings.titlePics) say("Saved. It shows when Settings > Look > Title pictures is on.");
+    if (!cover && !hero && !start && !m_settings.titlePics) say("Saved. It shows when Settings > Look > Title pictures is on.");
 }
 
 void CardsActivity::updatePicker() {
@@ -6359,7 +6381,8 @@ void CardsActivity::drawPicker(nxui::Renderer& r) {
     const float dy = card.y - kPickCard.y;
     icon(r, "tag", kPickCard.x + 46.f, kPickCard.y + 46.f + dy, 26.f, kWhite.withAlpha(a));
     const std::string title = m_pickWall == 4 ? "Pictures to shuffle" : m_pickWall == 3 ? "Album" : m_pickWall == 2 ? "Lock screen picture" : m_pickWall == 1 ? "Background"
-                            : m_pickHero     ? "Background picture"
+                            : m_pickStart    ? "Start button picture"
+                            : m_pickHero     ? (pebble() ? "Start screen picture" : "Background picture")
                             : m_pickCover    ? "Card picture" : "Title picture";
     textMid(r, m_fTitle, title, kPickCard.x + 72.f, kPickCard.y + 46.f + dy, kWhite.withAlpha(a));
     const float nameX = kPickCard.x + 92.f + measured(m_fTitle, title).x;
@@ -6397,7 +6420,7 @@ void CardsActivity::drawPicker(nxui::Renderer& r) {
                                  chosen ? 2.5f : 1.f);
         // The picture at its own shape, above its label (if it has one).
         const char* label = c.own ? (m_pickWall == 2 ? (pebble() ? "No picture" : "Frosted HOME") : m_pickWall == 1 ? (pebble() ? "Pebble (live)" : "Each game's art")
-                                     : m_pickCover || m_pickHero ? "Automatic" : "Its own icon")
+                                     : m_pickCover || m_pickHero || m_pickStart ? "Automatic" : "Its own icon")
                           : c.before ? (m_pickWall ? "In use" : "The one before")
                           : !c.label.empty() ? c.label.c_str() : nullptr;
         const nxui::Rect box{tile.x + 10.f, tile.y + 8.f, tile.width - 20.f, tile.height - (label ? 34.f : 16.f)};
@@ -6405,7 +6428,7 @@ void CardsActivity::drawPicker(nxui::Renderer& r) {
             const float s = std::min(box.width / static_cast<float>(t->width()), box.height / static_cast<float>(t->height()));
             const float w = static_cast<float>(t->width()) * s, h = static_cast<float>(t->height()) * s;
             const nxui::Rect pic{box.x + (box.width - w) * 0.5f, box.y + (box.height - h) * 0.5f, w, h};
-            if (m_pickWall || (m_pickHero && !c.own)) drawCover(r, t, box, 10.f, kWhite.withAlpha(ta)); // fills its tile
+            if (m_pickWall || ((m_pickHero || m_pickStart) && !c.own)) drawCover(r, t, box, 10.f, kWhite.withAlpha(ta)); // fills its tile
             else if (c.own) r.drawTextureRounded(t, pic, 12.f, kWhite.withAlpha(ta));
             else r.drawTexture(t, pic, kWhite.withAlpha(ta));
         } else if (c.own && m_pickWall) {
@@ -8732,6 +8755,12 @@ void CardsActivity::buildSettings() {
     });
     bar.detail = "The clock, free space, temperature and Nextendo players";
     look.rows.push_back(std::move(bar));
+    look.rows.push_back(toggle("Recents Tab", [this]() { return m_settings.recentsTab; },
+        [this, save]() { m_settings.recentsTab = !m_settings.recentsTab; m_startAt = 0; m_startPos = 0.f; save(); },
+        "Pebble: opened games wait to the right of HOME until peeled away"));
+    look.rows.push_back(toggle("Start screen", [this]() { return m_settings.startScreen; },
+        [this, save]() { m_settings.startScreen = !m_settings.startScreen; save(); },
+        "Pebble: a page with a Start button before a game opens"));
 #ifdef SWITCHU_MENU
     { // Read when HOME starts (HomeNX's main.cpp): 1920x1080 when docked.
         std::string want;
@@ -8814,6 +8843,11 @@ void CardsActivity::buildSettings() {
             return std::string(kNames[std::clamp(m_settings.unlockAnim, 0, 4)]);
         }, [this, save](int d) { m_settings.unlockAnim = (m_settings.unlockAnim + d + 5) % 5; save(); },
         "Pebble: how HOME appears once the lock screen opens"));
+    lockTab.rows.push_back(choice("Border", [this]() {
+            static const char* const kNames[] = {"Dark", "Blend with picture", "Stretch picture"};
+            return std::string(kNames[std::clamp(m_settings.lockBorder, 0, 2)]);
+        }, [this, save](int d) { m_settings.lockBorder = (m_settings.lockBorder + d + 3) % 3; save(); },
+        "Pebble: the lock screen's edge"));
     lockTab.rows.push_back(action("Try the lock screen", [this]() { lock(false); }));
     MenuItem pool = action("Choose wallpapers to shuffle", [this]() { openGallery(4); });
     m_lockPlaylist = switchu::lockpicture::playlist();
@@ -11040,6 +11074,7 @@ bool CardsActivity::handleTouch() {
         if (in.touchUp()) finishMove(true);
         return in.isTouching() || in.touchUp();
     }
+    if (startShown()) return false; // (updateStartInput has the fingers)
 
     if (in.touchDown()) {
         m_touchOnCards = pebble() ? y > 160.f && y < 640.f : m3() ? !m_railWant && y > 140.f && y < 526.f && x > 112.f : steam() ? y > 350.f && y < 664.f : y > 100.f && y < 490.f;
@@ -11063,7 +11098,12 @@ bool CardsActivity::handleTouch() {
     if (!in.touchUp()) return false;
     if (m_dragging) { // let go: it settles on the nearest card
         m_dragging = false;
-        if (pebble()) pebbleDrag(in.touchDeltaY(), true);
+        if (pebble()) {
+            const bool swiped = in.touchDeltaX() < -160.f && std::abs(in.touchDeltaX()) > 1.5f * std::abs(in.touchDeltaY())
+                                && m_settings.recentsTab && !startList().empty();
+            pebbleDrag(swiped ? 0.f : in.touchDeltaY(), true);
+            if (swiped) goStart(1);
+        }
         return true;
     }
 
@@ -11077,7 +11117,8 @@ bool CardsActivity::handleTouch() {
             m_zone = Zone::Cards;
             if (i == sel()) {
                 press(1, i);
-                play();
+                if (pebble()) pebblePress();
+                else play();
             } else {
                 select(i);
             }
@@ -11578,6 +11619,7 @@ void CardsActivity::onUpdate(float dt) {
         Pixels px = m_lockJob.get();
         if (m_lockTex) app().gpu().waitIdle(); // the old one may still be drawing
         m_lockTex.reset();
+        readLockEdge(px.rgba.empty() ? nullptr : px.rgba.data(), px.w, px.h);
         if (!px.rgba.empty() && !m_lockPicture.empty()) {
             auto tex = std::make_unique<nxui::Texture>();
             if (tex->loadFromPixels(app().gpu(), app().renderer(), px.rgba.data(), px.w, px.h)) m_lockTex = std::move(tex);
@@ -11722,7 +11764,7 @@ void CardsActivity::onUpdate(float dt) {
                 const std::string query = "#" + std::to_string(id), label = name;
                 items.push_back(action(name, [this, query, label]() {
                     m_pickLabel = label;
-                    openTitlePicker(m_pickGame, m_pickCover, query, m_pickHero);
+                    openTitlePicker(m_pickGame, m_pickCover, query, m_pickHero, m_pickStart);
                 }));
             }
             m_pickOpen = false; // (the list in its place; picking reopens it)
@@ -11934,7 +11976,10 @@ void CardsActivity::onUpdate(float dt) {
     if (m_pickSave.valid() && m_pickSave.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         if (m_pickSave.get()) {
             auto it = m_art.find(m_pickSaveId);
-            if (it != m_art.end() && m_pickSaveHero) { // the new background
+            if (m_pickSaveStart) { // read again the next time it's drawn
+                app().gpu().waitIdle();
+                m_startPics.erase(m_pickSaveId);
+            } else if (it != m_art.end() && m_pickSaveHero) { // the new background
                 app().gpu().waitIdle(); // (it may still be drawing)
                 it->second.bg.reset();
                 it->second.bgAsked = false;
@@ -12228,6 +12273,14 @@ void CardsActivity::onUpdate(float dt) {
         updateGamePage(dt);
         return;
     }
+    if (startShown()) {
+        updateStartInput(dt);
+        return;
+    }
+    if (pebble() && rightDown && !m_moving && m_zone != Zone::Top && m_settings.recentsTab && startRowEnd() && !startList().empty()) {
+        goStart(1); // past the last bubble of a row: the recent ones
+        return;
+    }
 
     // Left / right: repeating while held.
     const bool left = in.isHeld(B::DLeft) || in.isHeld(B::LStickL) || in.isHeld(B::RStickL);
@@ -12370,6 +12423,7 @@ void CardsActivity::draw(nxui::Renderer& r) {
     m_frosted = !g_safeStart && r.gpu().offscreenReady() && !m_gpuSlow && m_time > 1.5f;
     static const bool firstDraw = (startStep("first frame being drawn"), true);
     (void)firstDraw;
+    if (startShown()) m_frosted = false; // (the glass would show HOME through the start screen)
     if (m_frosted) {
         static const bool firstGlass = (startStep("first frosted frame"), true);
         (void)firstGlass;
@@ -12404,6 +12458,7 @@ void CardsActivity::draw(nxui::Renderer& r) {
         r.drawRoundedRectOutline(pill, accent(0.6f), 20.f, 1.5f);
         textMid(r, m_fBody, hint, pill.x + 22.f, pill.y + 20.f, kWhite);
     }
+    if (startShown()) drawStartScreens(r);
     drawStep("draw: the menus");
     drawGrid(r); // (under the menus: + in it opens one)
     drawGamePage(r); // (under the menus: its Options opens one)

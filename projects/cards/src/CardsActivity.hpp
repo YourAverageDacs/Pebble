@@ -50,6 +50,16 @@ namespace cards {
 // As an .nro it runs over hbl. Built into HomeNX's menu (SWITCHU_MENU) it is
 // HOME itself, chosen in NXToggle: games, applets and power go through HomeNX's
 // daemon, and Discord (L), News and updates come from HomeNX.
+// Pebble: a page whose top-right corner can be peeled (the lock screen, a start screen).
+struct PebblePeel {
+    float q = 0.f;                           // 0: a corner lifted, 1: peeled off
+    bool open = false, drag = false;         // on its way off; a finger has it
+    bool grabbed = false;                    // the finger took it by the corner
+    nxui::Vec2 pull{-128.f, 104.f}, vel{0.f, 0.f}; // corner to tip, and how it moves
+    nxui::Vec2 grab{0.f, 0.f}, finger{0.f, 0.f};
+    float fling = 0.f;                       // on its way off: how fast
+};
+
 class CardsActivity final : public nxui::Activity {
 public:
     // As HOME: what the daemon said at start (a game suspended, one running,
@@ -480,6 +490,7 @@ private:
     bool m_pickSaveTooBig = false; // the save failed on a picture HOME can't open
     bool m_pickCover = false, m_pickSaveCover = false; // the card's picture (not the title's)
     bool m_pickHero = false, m_pickSaveHero = false;   // the background's
+    bool m_pickStart = false, m_pickSaveStart = false; // the Start button's (Pebble)
     float m_pictureScale = 1.f; // 1.5 at 1080p: cards and icons are kept that much bigger
     struct PlayStat {
         std::uint64_t id = 0, last = 0, seconds = 0;
@@ -587,7 +598,7 @@ private:
     std::string m_pickLabel; // the Search's game it shows (its query is "#id")
     std::future<std::vector<std::pair<long long, std::string>>> m_searchJob; // the Search's games
     std::string m_searchFor;
-    int pickKind() const { return m_pickWall || m_pickHero ? 2 : m_pickCover ? 1 : 0; }
+    int pickKind() const { return m_pickWall || m_pickHero ? 2 : m_pickCover || m_pickStart ? 1 : 0; }
     void chooseWallpaper(const std::string& path, bool lockScreen);
     // The picture grids, a page at a time (mode: m_pickWall). The Album's opens one full screen.
     void openGallery(int mode = 3);
@@ -606,7 +617,7 @@ private:
     std::shared_ptr<std::vector<AlbumShot>> m_galleryAll; // all of them, newest first
     std::unique_ptr<nxui::Texture> m_galleryTex;
     std::future<Pixels> m_galleryJob;
-    void openTitlePicker(const Game& g, bool cover = false, const std::string& query = {}, bool hero = false);
+    void openTitlePicker(const Game& g, bool cover = false, const std::string& query = {}, bool hero = false, bool start = false);
     void searchPicker();
     // Text typed in: HomeNX's keyboard as HOME, the system's as an app.
     void askText(const std::string& title, const std::string& guide, const std::string& initial, int maxLength,
@@ -693,12 +704,8 @@ private:
     void drawPebbleSky(nxui::Renderer& r);
     std::unique_ptr<nxui::Texture> m_pebbleWall; // the stock picture
     // Pebble's lock screen: a picture whose corner peels away to the wallpaper.
-    float m_peel = 0.f;                          // 0: a corner lifted, 1: peeled off
-    bool m_peelOpen = false, m_peelDrag = false; // on its way off; a finger has it
-    bool m_grabbed = false;                      // the finger took it by the corner
-    nxui::Vec2 m_pull{-128.f, 104.f}, m_pullVel{0.f, 0.f}; // corner to tip, and how it moves
-    nxui::Vec2 m_grab{0.f, 0.f}, m_fingerAt{0.f, 0.f};
-    float m_fling = 0.f;                         // on its way off: how fast
+    PebblePeel m_lockPeel;
+    std::vector<nxui::Color> m_lockEdge;         // the lock picture's colours round its edge (the blended border)
     float m_revealAt = -100.f;                   // when HOME's parts started to appear
     bool m_peelFonts = false;
     nxui::Font m_fPeelTime, m_fPeelDate;
@@ -715,6 +722,41 @@ private:
     void pebbleNavigate(int move, bool up, bool down, bool a, bool b);
     bool pebbleTouch(float x, float y);
     void pebbleDrag(float dy, bool released);
+    void readLockEdge(const std::uint8_t* rgba, int w, int h);
+    // Start screens and the Recents Tab (PebbleStart.inc): 0 is HOME, 1.. the games.
+    int m_startAt = 0;
+    float m_startPos = 0.f;                      // glides to m_startAt
+    PebblePeel m_startPeel;
+    std::string m_startKey;                      // the one shown when the Recents Tab is off
+    std::uint64_t m_homeId = 0;                  // what was chosen on HOME, and its page
+    int m_homePage = 0;
+    bool m_startAsk = false, m_startClose = false; // "Close it?" is up; it was said yes
+    float m_preloadIn = 0.f;
+    std::atomic<bool> m_smallCards{false};       // Pebble's bubbles: smaller pictures, so all stay loaded
+    std::map<std::uint64_t, std::unique_ptr<nxui::Texture>> m_startPics; // Start button pictures (null: none)
+    std::future<Pixels> m_startPicJob;
+    std::uint64_t m_startPicFor = 0;
+    static std::string startKeyOf(const Game& g);
+    bool startFind(const std::string& key, int& page, int& index);
+    std::vector<std::string> startList();
+    bool startShown() const;
+    void startRemember(const Game& g);
+    void startFocus();
+    void startHomeAgain();
+    void goStart(int to);
+    void startForget(const std::string& key);
+    void startPeeled();
+    void updateStartScreens(float dt);
+    void updateStartInput(float dt);
+    void pebblePress();
+    void startLaunch();
+    bool startRowEnd();
+    void startWantArt();
+    void preloadArt();
+    void drawStartScreens(nxui::Renderer& r);
+    void drawStartPage(nxui::Renderer& r, const Game& g, float x0, const PebblePeel& peel);
+    void drawRecentDots(nxui::Renderer& r, float cy, int count, int at, float a);
+    const nxui::Texture* startPicture(std::uint64_t id);
     void drawPebbleLaunch(nxui::Renderer& r);
     int m_screen = 0, m_chosen = -1, m_chosenPage = -1; // the screenful shown; the game just chosen
     float m_screenPos = 0.f, m_pebblePageAt = -10.f, m_chosenAt = -10.f;

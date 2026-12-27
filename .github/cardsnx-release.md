@@ -16,7 +16,7 @@ If HOME looks different (you used CardsNX before), choose **Settings > Customisa
 ### Controls
 | Button | Does |
 |---|---|
-| A | Open |
+| A | Open a game's start screen (A again: Start) |
 | + | Options |
 | X | Close the running software |
 | L | Discord |
@@ -24,6 +24,15 @@ If HOME looks different (you used CardsNX before), choose **Settings > Customisa
 | ZL / ZR | Previous / next category |
 | Up / Down | Move, and scroll to the next screenful |
 | Up from the top row | Music and Settings |
+| Right, past the last bubble of a row | Recents Tab |
+
+### Start screen and Recents Tab
+Opening a game shows its page first: your picture, a gear for the game's options, and **Start**. **+** also opens the options, **B** goes back.
+
+With the **Recents Tab** on, games you opened wait to the right of HOME, newest first, with a home icon and dots at the top. Move with Left / Right on either stick or the D-pad, or swipe. **Peel** a page away (drag its top-right corner, or press **Y**) to remove it. A running game asks before it closes.
+
+- **Pictures**: gear > Pictures > **Start screen picture** (the peelable page) or **Start button picture**. Both come from SteamGridDB or your `my-pictures` folder.
+- **Settings > Customisation > Recents Tab** and **Start screen** turn each on or off.
 
 ### Wallpapers
 **Settings > Customisation > Background**: Pebble's moving wallpaper, or your own. Put files in `sdmc:/config/CardsNX/my-pictures` (also read: `config/CardsNX/backgrounds`, `switch/CardsNX/lockscreen`, `wallpapers`).
@@ -37,6 +46,7 @@ Your picture on a page in a dark frame, with the time and date and a lifted top-
 
 - **Settings > Lock screen > Lock screen** turns it on or off (on by default in Pebble).
 - **Picture**: choose what's on the page.
+- **Border**: Dark, Blend with picture, or Stretch picture.
 - **Password**: 4 to 8 D-pad presses. Without one, peeling goes straight to HOME.
 - **Unlock animation**: Bubble pop, Rain drop, Float up, Burst or Flip.
 - **Try the lock screen** shows it right away.

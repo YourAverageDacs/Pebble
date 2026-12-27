@@ -1791,6 +1791,21 @@ static bool chosenBytes(const TitleChoice& choice, std::string& data, bool* tooB
     return px != nullptr;
 }
 
+std::string startArtPath(std::uint64_t id) { return std::string(kCacheDir) + "/" + hexId(id) + ".startme"; }
+
+bool chooseStartArt(const Game& game, const TitleChoice* choice, bool* tooBig) {
+    std::error_code ec;
+    if (!choice) {
+        std::filesystem::remove(startArtPath(game.id), ec);
+        return true;
+    }
+    std::string data;
+    if (!chosenBytes(*choice, data, tooBig)) return false;
+    std::filesystem::create_directories(kCacheDir, ec);
+    writeFile(startArtPath(game.id), data);
+    return true;
+}
+
 bool chooseHeroArt(const Game& game, const TitleChoice* choice, bool* tooBig) {
     forgetShown(game.id);
     const std::string path = std::string(kCacheDir) + "/" + hexId(game.id) + ".bgme";
