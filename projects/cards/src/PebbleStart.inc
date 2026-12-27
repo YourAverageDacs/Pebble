@@ -341,7 +341,8 @@ void CardsActivity::preloadArt() {
         const int p = n < 0 ? m_page : n;
         for (const Game& g : pageGames(p)) {
             Art& a = m_art[g.id];
-            if (a.card || a.cardAsked || m_time < a.retryAt) continue;
+            // (one with no picture to be had waits a good while: not asked over and over)
+            if (a.card || a.cardAsked || (a.retryAt > 0.f && m_time < a.retryAt + 120.f)) continue;
             a.cardAsked = true;
             a.lastAccess = ++m_artAccess;
             jobs.push_back({g, kCard, m_artGen});
