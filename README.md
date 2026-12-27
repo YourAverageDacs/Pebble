@@ -1,3 +1,5 @@
+> **Pebble fork.** A bubble-style HOME screen built on CardsNX. Controls and wallpaper formats: [Pebble notes](.github/cardsnx-release.md).
+
 # CardsNX
 
 A new HOME menu for modded Switch consoles: your games as big box-art cards, with Discord, the Album, music,

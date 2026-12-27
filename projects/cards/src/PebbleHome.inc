@@ -1,252 +1,572 @@
-// Pebble: Settings > Look > Style. Glossy bubbles in two staggered heights over
-// sky and water, a frosted glass bar below. Included at the end of CardsActivity.cpp.
+// Pebble: Settings > Customisation > Style. Fourteen glass bubbles a screen in
+// rows of 5, 4 and 5 that scroll up and down, over a slowly moving wave of
+// light (or your own picture or GIF). Included at the end of CardsActivity.cpp.
 
 namespace {
-constexpr float kPebbleSize = 236.f, kPebblePitch = 250.f, kPebbleLeft = 22.f;
+constexpr float kPebbleSize = 124.f;
+constexpr float kPebbleScreenStep = 560.f; // how far one screenful scrolls
 
-void pebbleGlass(nxui::Renderer& r, const nxui::Rect& rect, float radius, float a) {
-    r.drawRoundedRect({rect.x, rect.y + 8.f, rect.width, rect.height}, nxui::Color(0.01f, 0.16f, 0.24f, 0.28f * a), radius);
-    r.drawRoundedRect(rect, nxui::Color(0.94f, 0.98f, 1.f, 0.82f * a), radius);
-    r.drawRoundedRect({rect.x + 4.f, rect.y + 3.f, rect.width - 8.f, rect.height * 0.45f}, nxui::Color(1.f, 1.f, 1.f, 0.6f * a), radius * 0.8f);
-    r.drawRoundedRectOutline(rect, nxui::Color(1.f, 1.f, 1.f, 0.95f * a), radius, 1.5f);
+// Where a bubble sits on its screen: rows of 5, 4, 5.
+nxui::Vec2 pebbleSpot(int slot) {
+    if (slot < 5) return {228.f + 206.f * static_cast<float>(slot), 237.f};
+    if (slot < 9) return {331.f + 206.f * static_cast<float>(slot - 5), 394.f};
+    return {228.f + 206.f * static_cast<float>(slot - 9), 550.f};
 }
-}
 
-bool CardsActivity::pebble() const { return m_settings.style == 5 && !m_settings.gameStyle; }
-bool CardsActivity::pebbleGrid() const { return pebble() && m_settings.layout == 1; }
-
-namespace {
 // A steady "random" number for one bubble, 0..1.
 float pebbleSeed(int index, float k) {
     const float v = static_cast<float>(index + 1) * 0.6180339f * k;
     return v - std::floor(v);
 }
-// A frosted blue pane, lighter in its upper half.
-void aeroPane(nxui::Renderer& r, const nxui::Rect& b, float radius, float a) {
-    r.drawRoundedRect({b.x, b.y + 4.f, b.width, b.height}, nxui::Color(0.f, 0.08f, 0.2f, 0.25f * a), radius);
-    r.drawRoundedRect(b, nxui::Color(0.45f, 0.66f, 0.88f, 0.72f * a), radius);
-    r.drawRoundedRect({b.x + 2.f, b.y + 2.f, b.width - 4.f, b.height * 0.46f}, nxui::Color(1.f, 1.f, 1.f, 0.42f * a), radius * 0.8f);
-    r.drawRoundedRectOutline(b, nxui::Color(1.f, 1.f, 1.f, 0.85f * a), radius, 1.5f);
+
+// A dark see-through capsule with a light rim: the status bar and its buttons.
+void smokePill(nxui::Renderer& r, const nxui::Rect& b, float a) {
+    const float radius = b.height * 0.5f;
+    r.drawRoundedRect({b.x, b.y + 4.f, b.width, b.height}, nxui::Color(0.f, 0.05f, 0.1f, 0.22f * a), radius);
+    r.drawRoundedRect(b, nxui::Color(0.06f, 0.16f, 0.26f, 0.5f * a), radius);
+    r.drawRoundedRect({b.x + b.width * 0.16f, b.y + 2.f, b.width * 0.68f, b.height * 0.34f}, nxui::Color(1.f, 1.f, 1.f, 0.1f * a),
+                      b.height * 0.17f);
+    r.drawRoundedRectOutline(b, nxui::Color(0.8f, 0.92f, 1.f, 0.35f * a), radius, 1.5f);
+}
+
+// The shine and shade that make a flat disc look like a ball of glass.
+void glassBall(nxui::Renderer& r, const nxui::Rect& b, float a) {
+    const float radius = std::min(b.width, b.height) * 0.5f;
+    for (int i = 0; i < 4; ++i) {
+        const float in = static_cast<float>(i) * 2.5f;
+        r.drawRoundedRectOutline({b.x + in, b.y + in, b.width - in * 2.f, b.height - in * 2.f},
+                                 nxui::Color(0.f, 0.08f, 0.16f, (0.2f - 0.045f * static_cast<float>(i)) * a), radius - in, 3.f);
+    }
+    for (int i = 0; i < 3; ++i) {
+        const float w = b.width * (0.72f - 0.06f * static_cast<float>(i)), h = b.height * (0.38f - 0.06f * static_cast<float>(i));
+        r.drawRoundedRect({b.x + (b.width - w) * 0.5f, b.y + b.height * 0.04f, w, h}, nxui::Color(1.f, 1.f, 1.f, 0.11f * a), h * 0.5f);
+    }
+    r.drawRoundedRectOutline(b, nxui::Color(1.f, 1.f, 1.f, 0.55f * a), radius, 1.5f);
+}
+
+std::string shout(std::string s) {
+    for (char& c : s)
+        if (static_cast<unsigned char>(c) < 128) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return s;
 }
 }
+
+bool CardsActivity::pebble() const { return m_settings.style == 5 && !m_settings.gameStyle; }
+
+// The stock wallpaper moves by itself.
+bool CardsActivity::pebbleLive() const {
+    return pebble() && m_settings.wallpaper.empty() && m_settings.motion && m_settings.bgMotion && !m_gpuSlow && !m_locked;
+}
+
+// Still on the way somewhere: every frame is wanted.
+bool CardsActivity::pebbleMoving() const {
+    return pebble() && m_settings.motion
+           && (m_time - m_pebblePageAt < 1.3f || std::abs(m_screenPos - static_cast<float>(m_screen)) > 0.001f);
+}
+
+// The screenful glides up or down to the one holding the chosen game.
+void CardsActivity::updatePebble(float dt) {
+    if (!pebble()) return;
+    const int want = games().empty() ? 0 : sel() / kPebbleScreen;
+    if (want != m_screen) {
+        m_screen = want;
+        m_pebblePageAt = m_time;
+    }
+    if (m_chosen != sel() || m_chosenPage != m_page) { // for the jiggle
+        m_chosen = sel();
+        m_chosenPage = m_page;
+        m_chosenAt = m_time;
+    }
+    if (m_dragging) return; // a finger has it
+    const float target = static_cast<float>(m_screen);
+    if (!m_settings.motion) m_screenPos = target;
+    else m_screenPos += (target - m_screenPos) * std::min(1.f, dt * 8.f);
+    if (std::abs(target - m_screenPos) < 0.001f) m_screenPos = target;
+}
+
+// ---------------------------------------------------------------- the wallpaper
 
 void CardsActivity::drawPebbleSky(nxui::Renderer& r) {
-    r.drawGradientRect({0.f, 0.f, 1280.f, 420.f}, nxui::Color(0.18f, 0.66f, 0.92f, 1.f), nxui::Color(0.91f, 0.99f, 1.f, 1.f));
-    r.drawGradientRect({0.f, 420.f, 1280.f, 300.f}, nxui::Color(0.25f, 0.78f, 0.86f, 1.f), nxui::Color(0.04f, 0.44f, 0.66f, 1.f));
-    // Ripples on the water.
-    const float drift = m_settings.motion ? std::sin(m_decoTime * 0.6f) * 14.f : 0.f;
-    for (int i = 0; i < 8; ++i) {
-        const float x = 60.f + static_cast<float>((i * 317) % 1100), y = 444.f + static_cast<float>((i * 53) % 130);
-        r.drawRoundedRect({x + (i % 2 ? drift : -drift), y, 70.f + static_cast<float>((i * 29) % 80), 3.f},
-                          nxui::Color(1.f, 1.f, 1.f, 0.4f), 1.5f);
+    if (const nxui::Texture* wall = wallFrame()) { // your own picture or GIF
+        drawCover(r, wall, {0.f, 0.f, 1280.f, 720.f}, 0.f, kWhite);
+        return;
     }
-    // Sun, streak and lens flare.
-    for (int i = 0; i < 8; ++i) r.drawCircle({1140.f, 70.f}, 190.f - 22.f * static_cast<float>(i), nxui::Color(1.f, 1.f, 0.93f, 0.09f), 64);
-    r.drawCircle({1140.f, 70.f}, 30.f, nxui::Color(1.f, 1.f, 1.f, 0.95f), 48);
-    r.drawRect({880.f, 69.f, 400.f, 3.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f));
-    r.drawCircle({980.f, 170.f}, 30.f, nxui::Color(1.f, 1.f, 1.f, 0.18f), 40);
-    r.drawCircle({880.f, 232.f}, 12.f, nxui::Color(0.72f, 1.f, 0.85f, 0.45f), 24);
-    r.drawCircle({760.f, 300.f}, 52.f, nxui::Color(1.f, 0.85f, 0.66f, 0.16f), 48);
-    r.drawCircle({640.f, 372.f}, 18.f, nxui::Color(0.85f, 0.77f, 1.f, 0.35f), 32);
+    const float time = m_settings.motion && m_settings.bgMotion ? m_decoTime : 0.f;
+    const float lift = m_screenPos * 26.f; // the water follows the scrolling, a little
+    r.drawGradientRect({0.f, 0.f, 1280.f, 360.f}, nxui::Color(0.13f, 0.27f, 0.44f, 1.f), nxui::Color(0.08f, 0.49f, 0.69f, 1.f));
+    r.drawGradientRect({0.f, 360.f, 1280.f, 360.f}, nxui::Color(0.08f, 0.49f, 0.69f, 1.f), nxui::Color(0.11f, 0.42f, 0.47f, 1.f));
+
+    // Soft rays from the top right, slowly swinging.
+    for (int i = 0; i < 4; ++i) {
+        const float sway = std::sin(time * 0.11f + static_cast<float>(i) * 1.7f) * 60.f;
+        const float foot = 180.f + 260.f * static_cast<float>(i) + sway;
+        r.drawTriangle({1180.f, -40.f}, {foot, 560.f}, {foot + 110.f, 560.f}, nxui::Color(0.75f, 0.92f, 1.f, 0.028f));
+    }
+
+    // Waves of light: ribbons that travel and swell.
+    auto wave = [&](float x, float base, float swing, float length, float shift) {
+        const float swell = 1.f + 0.22f * std::sin(time * 0.23f + shift);
+        return base + swing * swell * std::sin(x / length + time * 0.33f + shift)
+               + swing * 0.45f * std::sin(x / (length * 0.47f) - time * 0.21f + shift * 1.6f);
+    };
+    auto ribbon = [&](float base, float swing, float length, float shift, float thick, const nxui::Color& c) {
+        constexpr float step = 20.f;
+        for (float x = 0.f; x < 1280.f; x += step) {
+            const float a = wave(x, base, swing, length, shift), b = wave(x + step, base, swing, length, shift);
+            // (the band thins and widens along its length)
+            const float ha = thick * (0.65f + 0.35f * std::sin(x / 170.f + time * 0.4f + shift));
+            const float hb = thick * (0.65f + 0.35f * std::sin((x + step) / 170.f + time * 0.4f + shift));
+            r.drawTriangle({x, a - ha}, {x + step, b - hb}, {x + step, b + hb}, c);
+            r.drawTriangle({x, a - ha}, {x + step, b + hb}, {x, a + ha}, c);
+        }
+    };
+    auto edge = [&](float base, float swing, float length, float shift, float thick, const nxui::Color& c) {
+        for (float x = 0.f; x < 1280.f; x += 16.f)
+            r.drawLine({x, wave(x, base, swing, length, shift)}, {x + 16.f, wave(x + 16.f, base, swing, length, shift)}, c, thick);
+    };
+    for (int i = 3; i >= 1; --i)
+        ribbon(455.f - lift, 40.f, 190.f, 0.f, 16.f * static_cast<float>(i), nxui::Color(0.6f, 0.95f, 1.f, 0.06f));
+    edge(455.f - lift, 40.f, 190.f, 0.f, 3.f, nxui::Color(0.92f, 1.f, 1.f, 0.75f));
+    ribbon(505.f - lift * 0.7f, 32.f, 150.f, 2.1f, 14.f, nxui::Color(0.7f, 0.96f, 1.f, 0.07f));
+    edge(505.f - lift * 0.7f, 32.f, 150.f, 2.1f, 2.f, nxui::Color(0.82f, 0.97f, 1.f, 0.4f));
+    ribbon(610.f - lift * 0.4f, 26.f, 230.f, 4.0f, 44.f, nxui::Color(0.55f, 1.f, 0.95f, 0.045f));
+
+    for (int i = 0; i < 22; ++i) { // bubbles drifting up, swaying
+        const float s = 6.f + static_cast<float>((i * 37) % 36);
+        const float x = static_cast<float>((i * 263) % 1280) + 16.f * std::sin(time * 0.5f + static_cast<float>(i));
+        const float rise = static_cast<float>((i * 149) % 800) + time * (6.f + static_cast<float>(i % 5) * 3.f)
+                           + m_screenPos * (20.f + s);
+        const float y = 760.f - std::fmod(rise, 800.f);
+        r.drawCircle({x, y}, s, nxui::Color(0.75f, 0.93f, 1.f, 0.07f), 40);
+        r.drawRoundedRectOutline({x - s, y - s, s * 2.f, s * 2.f}, nxui::Color(0.85f, 0.97f, 1.f, 0.2f), s, 1.5f);
+        r.drawCircle({x - s * 0.35f, y - s * 0.4f}, s * 0.16f, nxui::Color(1.f, 1.f, 1.f, 0.4f), 16);
+    }
 }
 
-bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen) {
-    const bool grid = pebbleGrid();
-    float x = 0.f, y = 0.f, size = kPebbleSize, slot = 0.f;
-    if (grid) { // nine to a screen: five over four
-        if (index / 9 != sel() / 9) return false;
-        const int at = index % 9;
-        size = 206.f;
-        slot = static_cast<float>(at < 5 ? at : at - 5);
-        x = (at < 5 ? 65.f : 183.f) + slot * 236.f;
-        y = at < 5 ? 118.f : 358.f;
-    } else { // the row holds still while the choice moves across it, then follows
-        const float last = std::max(0.f, static_cast<float>(games().size()) - 5.f);
-        const float first = std::clamp(m_scroll - 2.f, 0.f, last);
-        slot = static_cast<float>(index) - first;
-        x = kPebbleLeft + (static_cast<float>(index) - first) * kPebblePitch;
-        y = index % 2 ? 290.f : 164.f;
-    }
-    // A new page: all travel together; each one wobbles its own way as it arrives.
+// ---------------------------------------------------------------- the bubbles
+
+// Where game `index` is now; fade: it dims as it scrolls out from under the title or off the bottom.
+bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen, float* fade) {
+    const int screen = index / kPebbleScreen;
+    const float away = static_cast<float>(screen) - m_screenPos;
+    if (std::abs(away) >= 1.05f) return false;
+    nxui::Vec2 mid = pebbleSpot(index % kPebbleScreen);
+    mid.y += away * kPebbleScreenStep;
+    const float shown = clamp01((mid.y - 165.f) / 65.f) * clamp01((700.f - mid.y) / 100.f);
+    if (shown <= 0.01f) return false;
+    if (fade) *fade = shown;
+    chosen = m_zone != Zone::Top && index == sel() ? 1.f : 0.f;
+    // All travel together; each one wobbles its own way.
     const float since = m_settings.motion ? std::max(0.f, m_time - m_pebblePageAt) : 2.f;
-    const float travel = easeOut(clamp01(since / 0.45f));
-    x += (1.f - travel) * 320.f * static_cast<float>(m_pageDir);
     const float ring = since < 1.3f ? std::exp(-3.2f * since) * clamp01((1.3f - since) * 4.f) : 0.f;
     const float phase = 6.28318f * pebbleSeed(index, 3.7f);
-    x += 16.f * ring * std::sin(since * (11.f + 6.f * pebbleSeed(index, 5.1f)) + phase);
-    y += 20.f * ring * std::sin(since * (13.f + 5.f * pebbleSeed(index, 2.3f)) + phase * 1.7f);
-    if (x > 1290.f || x + size < -10.f) return false;
-    chosen = clamp01(1.f - std::abs(static_cast<float>(index) - (grid ? static_cast<float>(sel()) : m_scroll)));
-    const float bob = m_settings.motion ? 7.f * std::sin(m_decoTime * (1.5f + 0.7f * pebbleSeed(index, 2.9f)) - 0.9f * static_cast<float>(index)) : 0.f;
-    const float wobble = 0.12f * ring * std::sin(since * (14.f + 5.f * pebbleSeed(index, 4.3f)) + phase);
-    card = scaled({x, y + bob + 60.f * (1.f - easeOut(m_intro)), size, size}, 1.f + 0.07f * chosen + wobble);
+    const float clock = m_settings.motion ? m_decoTime : 0.f;
+    mid.x += 14.f * ring * std::sin(since * (11.f + 6.f * pebbleSeed(index, 5.1f)) + phase);
+    mid.y += 20.f * ring * std::sin(since * (13.f + 5.f * pebbleSeed(index, 2.3f)) + phase * 1.7f);
+    // At rest: a slow sway and a jelly-like squash.
+    mid.x += 2.f * std::sin(clock * (0.9f + 0.5f * pebbleSeed(index, 6.1f)) + phase);
+    mid.y += 3.5f * std::sin(clock * (1.4f + 0.7f * pebbleSeed(index, 2.9f)) + phase * 2.f);
+    float squash = 0.018f * std::sin(clock * (2.1f + pebbleSeed(index, 4.9f)) + phase)
+                   + 0.14f * ring * std::sin(since * (15.f + 5.f * pebbleSeed(index, 4.3f)) + phase);
+    const float since2 = m_settings.motion ? std::max(0.f, m_time - m_chosenAt) : 2.f; // the one just chosen jiggles
+    if (chosen > 0.f && since2 < 1.f) squash += 0.13f * std::exp(-4.f * since2) * std::sin(since2 * 19.f);
+    const float size = kPebbleSize * (chosen > 0.f ? 1.13f : 1.f);
+    const float w = size * (1.f + squash), h = size * (1.f - squash);
+    card = {mid.x - w * 0.5f, mid.y - h * 0.5f + 60.f * (1.f - easeOut(m_intro)), w, h};
     return true;
-}
-
-void CardsActivity::drawBubble(nxui::Renderer& r, const Game& g, const nxui::Rect& b, float a) {
-    const nxui::Vec2 mid{b.x + b.width * 0.5f, b.y + b.height * 0.5f};
-    const float radius = b.width * 0.5f;
-    r.drawCircle({mid.x, mid.y + 12.f}, radius, nxui::Color(0.01f, 0.16f, 0.24f, 0.28f * a), 64);
-    r.drawCircle(mid, radius + 3.f, nxui::Color(1.f, 1.f, 1.f, 0.9f * a), 64);
-    r.drawCircle(mid, radius, nxui::Color(0.21f, 0.82f, 0.73f, a), 64);
-    auto it = m_art.find(g.id);
-    const nxui::Texture* tex = it != m_art.end() && it->second.card && it->second.card->valid() ? it->second.card.get() : nullptr;
-    if (tex) {
-        drawCover(r, tex, b, radius, kWhite.withAlpha(a), it->second.kind == ArtKind::Box ? 0.125f : 0.f, 0.f);
-    } else {
-        const std::string name = fit(m_fBody, g.name, b.width - 36.f);
-        textMid(r, m_fBody, name, mid.x - measured(m_fBody, name).x * 0.5f, mid.y, nxui::Color(0.02f, 0.23f, 0.33f, a));
-    }
-    // Depth: the edge falls into shade, light gathers low down, a shine and a glint sit on top.
-    for (int i = 0; i < 6; ++i) {
-        const float in = static_cast<float>(i) * 3.f;
-        r.drawRoundedRectOutline({b.x + in, b.y + in, b.width - in * 2.f, b.height - in * 2.f},
-                                 nxui::Color(0.01f, 0.12f, 0.24f, (0.24f - 0.036f * static_cast<float>(i)) * a), radius - in, 3.5f);
-    }
-    for (int i = 0; i < 4; ++i) {
-        const float w = b.width * (0.56f - 0.09f * static_cast<float>(i)), h = b.height * (0.15f - 0.022f * static_cast<float>(i));
-        r.drawRoundedRect({mid.x - w * 0.5f, b.y + b.height * 0.87f - h * 0.5f, w, h}, nxui::Color(1.f, 1.f, 1.f, 0.07f * a), h * 0.5f);
-    }
-    for (int i = 0; i < 4; ++i) {
-        const float w = b.width * (0.68f - 0.05f * static_cast<float>(i)), h = b.height * (0.33f - 0.05f * static_cast<float>(i));
-        r.drawRoundedRect({mid.x - w * 0.5f, b.y + b.height * 0.045f, w, h}, nxui::Color(1.f, 1.f, 1.f, 0.13f * a), h * 0.5f);
-    }
-    r.drawCircle({b.x + b.width * 0.30f, b.y + b.height * 0.21f}, b.width * 0.045f, nxui::Color(1.f, 1.f, 1.f, 0.85f * a), 24);
 }
 
 void CardsActivity::drawPebbles(nxui::Renderer& r) {
     auto& page = games();
-    const float making = othersAlpha();
-    if (pebbleGrid() && sel() / 9 != m_gridPage) { // another screenful: they float in again
-        m_pageDir = sel() / 9 > m_gridPage ? 1 : -1;
-        m_gridPage = sel() / 9;
-        m_pebblePageAt = m_time;
+    if (page.empty()) {
+        const std::string none = "Nothing on this page yet";
+        textMid(r, m_fLabel, none, 640.f - measured(m_fLabel, none).x * 0.5f, 394.f, kWhite);
+        return;
     }
-    for (int i = 0; i < static_cast<int>(page.size()); ++i) {
-        if (m_leaving && i == m_leaveIndex) continue; // drawn by drawPebbleLaunch
-        nxui::Rect b;
-        float t = 0.f;
-        if (!pebbleRect(i, b, t)) continue;
-        const float a = easeOut(m_pageIn) * easeOut(m_intro) * making;
-        if (t > 0.01f)
-            for (int j = 3; j >= 1; --j)
-                r.drawCircle({b.x + b.width * 0.5f, b.y + b.height * 0.5f}, b.width * 0.5f + 7.f * static_cast<float>(j),
-                             nxui::Color(1.f, 1.f, 1.f, 0.22f * t * a), 64);
-        drawBubble(r, page[(size_t)i], b, a);
-    }
-}
-
-void CardsActivity::drawPebblePanel(nxui::Renderer& r, float a) {
-    const Game* g = current();
-    if (!g || a <= 0.01f) return;
-    if (pebbleGrid()) return drawPebbleName(r, a);
-    const nxui::Rect bar{40.f, 588.f, 1200.f, 104.f};
-    pebbleGlass(r, bar, 28.f, a);
-    const nxui::Color ink(0.02f, 0.23f, 0.33f, a);
-    const float cy = bar.y + bar.height * 0.5f;
-    float nameX = bar.x + 24.f;
-    if (const nxui::Texture* icon = gameIconTexture()) {
-        const float aspect = icon->height() > 0 ? static_cast<float>(icon->width()) / static_cast<float>(icon->height()) : 1.f;
-        float h = bar.height - 10.f, w = h * aspect;
-        if (w > 240.f) { // a very wide logo: the width is the limit
-            w = 240.f;
-            h = w / aspect;
+    const float base = easeOut(m_intro) * othersAlpha();
+    // The chosen one is drawn last, over its neighbours.
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < static_cast<int>(page.size()); ++i) {
+            if ((i == sel()) != (pass == 1) || (m_leaving && i == m_leaveIndex)) continue;
+            nxui::Rect b;
+            float t = 0.f, fade = 1.f;
+            if (!pebbleRect(i, b, t, &fade)) continue;
+            const Game& g = page[(size_t)i];
+            const float a = base * fade;
+            const float radius = std::min(b.width, b.height) * 0.5f;
+            if (t > 0.01f)
+                for (int j = 4; j >= 1; --j) {
+                    const float out = 4.f + 4.f * static_cast<float>(j);
+                    r.drawRoundedRect({b.x - out, b.y - out, b.width + out * 2.f, b.height + out * 2.f},
+                                      nxui::Color(0.35f, 0.82f, 1.f, 0.13f * a), radius + out);
+                }
+            r.drawRoundedRect({b.x, b.y + 6.f, b.width, b.height}, nxui::Color(0.f, 0.08f, 0.14f, 0.3f * a), radius);
+            const float rim = t > 0.01f ? 5.f : 2.f;
+            r.drawRoundedRect({b.x - rim, b.y - rim, b.width + rim * 2.f, b.height + rim * 2.f},
+                              nxui::Color(1.f, 1.f, 1.f, (t > 0.01f ? 1.f : 0.6f) * a), radius + rim);
+            r.drawRoundedRect(b, nxui::Color(0.1f, 0.42f, 0.56f, a), radius);
+            auto it = m_art.find(g.id);
+            if (it != m_art.end() && it->second.card && it->second.card->valid()) {
+                drawCover(r, it->second.card.get(), b, radius, kWhite.withAlpha(a), it->second.kind == ArtKind::Box ? 0.125f : 0.f, 0.f);
+            } else {
+                const std::string name = fit(m_fBody, g.name, b.width - 22.f);
+                textMid(r, m_fBody, name, b.x + (b.width - measured(m_fBody, name).x) * 0.5f, b.y + b.height * 0.5f,
+                        nxui::Color(1.f, 1.f, 1.f, a));
+            }
+            glassBall(r, b, a);
         }
-        const nxui::Rect at{bar.x + 12.f, cy - h * 0.5f, w, h};
-        r.drawTextureRounded(icon, at, std::abs(aspect - 1.f) < 0.05f ? 14.f : 0.f, kWhite.withAlpha(a));
-        nameX = at.x + at.width + 18.f;
-    }
-    const std::string name = fit(m_fTitle, g->name, 760.f - nameX);
-    textMid(r, m_fTitle, name, nameX, cy, ink);
-    auto column = [&](float right, const std::string& label, const std::string& value) {
-        textMid(r, m_fBody, label, right - measured(m_fBody, label).x * 0.75f, cy - 18.f, ink, 0.75f);
-        textMid(r, m_fBody, value, right - measured(m_fBody, value).x, cy + 14.f, ink);
-    };
-    std::string when = lastPlayed(g->lastPlayed);
-    const std::string said = "Last played "; // the heading says it already
-    if (when.rfind(said, 0) == 0) when.erase(0, said.size());
-    column(950.f, "TOTAL PLAYED", g->playSeconds ? playTime(g->playSeconds) : std::string("-"));
-    column(1220.f, "LAST PLAYED", fit(m_fBody, when, 230.f));
 }
 
-// Opening: the pebble floats to the middle, flips over, then its glass back fills the screen.
+// ---------------------------------------------------------------- the chosen game's name and times
+
+void CardsActivity::drawPebbleTitle(nxui::Renderer& r, float a) {
+    const Game* g = current();
+    if (a <= 0.01f || !g) return;
+    const std::string title = fit(m_fTitle, g->name, 860.f);
+    textMid(r, m_fTitle, title, 49.f, 113.f, nxui::Color(0.f, 0.05f, 0.1f, 0.5f * a));
+    textMid(r, m_fTitle, title, 48.f, 111.f, nxui::Color(1.f, 1.f, 1.f, a));
+
+    std::string when = lastPlayed(g->lastPlayed);
+    const std::string said = "Last played ";
+    if (when.rfind(said, 0) == 0) when.erase(0, said.size());
+    else if (!g->lastPlayed) when = "Never";
+    const std::string total = shout("Total played: " + (g->playSeconds ? playTime(g->playSeconds) : std::string("0m")));
+    const std::string last = shout("Last played: " + when);
+    const nxui::Color yellow(1.f, 0.83f, 0.33f, a);
+    r.drawCircle({53.f, 144.f}, 5.f, yellow, 20);
+    textMid(r, m_fBody, total, 66.f, 144.f, yellow);
+    float x = 66.f + measured(m_fBody, total).x + 26.f;
+    textMid(r, m_fBody, last, x, 144.f, nxui::Color(0.82f, 0.89f, 0.95f, a));
+    if (isRunning(g->id)) textMid(r, m_fBody, "RUNNING", x + measured(m_fBody, last).x + 26.f, 144.f, yellow);
+}
+
+// ---------------------------------------------------------------- the top bar
+
+// The two page tabs: the first two pages shown; the second gives way to the one you're on.
+std::array<int, 2> CardsActivity::pebbleTabs() const {
+    std::array<int, 2> tabs{-1, -1};
+    for (int i = 0, n = 0; i < pageCount() && n < 2; ++i)
+        if (!pageHidden(m_settings.pageOrder[(size_t)i])) tabs[(size_t)n++] = m_settings.pageOrder[(size_t)i];
+    if (m_page != tabs[0]) tabs[1] = m_page;
+    return tabs;
+}
+
+void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
+    if (a <= 0.001f) return;
+    const nxui::Color white(1.f, 1.f, 1.f, a), pale(0.82f, 0.89f, 0.95f, a);
+    const nxui::Rect pill{40.f, 23.f, 340.f, 42.f};
+    smokePill(r, pill, a);
+    for (int key = 0; key < 2; ++key) { // ZL and ZR
+        const float x = key ? 332.f : 50.f;
+        r.drawRoundedRect({x, 34.f, 38.f, 20.f}, nxui::Color(0.8f, 0.87f, 0.93f, 0.85f * a), 6.f);
+        const std::string cap = key ? "ZR" : "ZL";
+        textMid(r, m_fPill, cap, x + 19.f - measured(m_fPill, cap).x * 0.4f, 44.f, nxui::Color(0.08f, 0.14f, 0.22f, a), 0.8f);
+    }
+    const std::array<int, 2> tabs = pebbleTabs();
+    for (int i = 0; i < 2; ++i) {
+        const int page = tabs[(size_t)i];
+        if (page < 0) continue;
+        const nxui::Rect tab{i ? 212.f : 96.f, 27.f, 112.f, 34.f};
+        if (page == m_page) {
+            r.drawRoundedRect(tab, nxui::Color(0.22f, 0.47f, 0.68f, 0.95f * a), 17.f);
+            r.drawRoundedRect({tab.x + 8.f, tab.y + 2.f, tab.width - 16.f, 13.f}, nxui::Color(1.f, 1.f, 1.f, 0.22f * a), 6.5f);
+            r.drawRoundedRectOutline(tab, nxui::Color(0.9f, 0.97f, 1.f, 0.85f * a), 17.f, 1.5f);
+        }
+        const std::string name = page == kHomebrew ? std::string("Library") : fit(m_fPill, pageName(page), 100.f);
+        textMid(r, m_fPill, name, tab.x + (tab.width - measured(m_fPill, name).x) * 0.5f, 44.f,
+                nxui::Color(1.f, 1.f, 1.f, (page == m_page ? 1.f : 0.65f) * a));
+    }
+
+    // Date, time, battery; then music and settings, round, the bar's own height.
+    char date[24] = "";
+    const std::time_t now = std::time(nullptr);
+    if (const std::tm* tm = std::localtime(&now)) std::strftime(date, sizeof(date), "%a %m/%d", tm);
+    const float wDate = measured(m_fBody, date).x, wClock = measured(m_fPill, m_clock).x, wBattery = measured(m_fBody, m_battery).x;
+    const float width = wDate + wClock + wBattery + 116.f;
+    const nxui::Rect status{1137.f - width, 23.f, width, 42.f};
+    smokePill(r, status, a);
+    float x = status.x + 20.f;
+    textMid(r, m_fBody, date, x, 44.f, pale);
+    x += wDate + 14.f;
+    textMid(r, m_fPill, m_clock, x, 44.f, white);
+    x += wClock + 18.f;
+    textMid(r, m_fBody, m_battery, x, 44.f, pale);
+    switchu::battery_drawing::drawBattery(r, {x + wBattery + 8.f, 35.f, 34.f, 18.f},
+                                          m_battery.empty() ? -1 : std::atoi(m_battery.c_str()), m_charging, a);
+    for (int which : {kTopMusic, kTopGear}) {
+        const float cx = topX(which);
+        const nxui::Rect b{cx - 21.f, 23.f, 42.f, 42.f};
+        smokePill(r, b, a);
+        icon(r, which == kTopMusic ? "music" : "gear", cx, 44.f, 23.f, white);
+        if (m_zone == Zone::Top && m_topSel == which)
+            r.drawRoundedRectOutline({b.x - 3.f, b.y - 3.f, b.width + 6.f, b.height + 6.f}, nxui::Color(0.55f, 0.9f, 1.f, a), 24.f, 3.f);
+    }
+}
+
+// ---------------------------------------------------------------- moving around
+
+// Rows of 5, 4, 5; past the bottom row the next screenful scrolls up. Above the
+// first screen's top row: music and settings.
+void CardsActivity::pebbleNavigate(int move, bool up, bool down, bool a, bool b) {
+    const int count = static_cast<int>(games().size());
+    if (m_zone == Zone::Bottom) m_zone = Zone::Cards;
+    if (m_zone == Zone::Top) {
+        if (m_topSel != kTopMusic && m_topSel != kTopGear) m_topSel = kTopGear;
+        if (move) {
+            const int next = move > 0 ? kTopGear : kTopMusic;
+            if (next != m_topSel) m_audio.play("navigation");
+            m_topSel = next;
+        }
+        if (down || b) {
+            m_zone = Zone::Cards;
+            m_audio.play("navigation");
+        } else if (a) {
+            activateTop(m_topSel);
+        }
+        return;
+    }
+    auto toTop = [this]() {
+        m_zone = Zone::Top;
+        m_topSel = kTopGear;
+        m_audio.play("navigation");
+    };
+    if (!count) {
+        if (up) toTop();
+        return;
+    }
+    const int from = sel(), slot = from % kPebbleScreen, base = from - slot;
+    int to = from;
+    if (move) {
+        to = from + move;
+    } else if (down) {
+        const int lastInRow = base + (slot < 5 ? 4 : slot < 9 ? 8 : 13);
+        to = slot < 5 ? base + 5 + std::min(slot, 3) : slot < 9 ? base + 9 + (slot - 5) : base + kPebbleScreen + (slot - 9);
+        if (to >= count) to = count - 1 > lastInRow ? count - 1 : from;
+    } else if (up) {
+        if (slot >= 9) to = base + 5 + std::min(slot - 9, 3);
+        else if (slot >= 5) to = base + slot - 5;
+        else if (base > 0) to = base - kPebbleScreen + 9 + slot;
+        else return toTop();
+    }
+    to = std::clamp(to, 0, count - 1);
+    if (to != from) select(to);
+    if (a) {
+        press(1, sel());
+        play();
+    }
+}
+
+bool CardsActivity::pebbleTouch(float x, float y) {
+    if (y > 95.f) return false; // the games: as every style
+    if (x >= 40.f && x <= 380.f) {
+        if (x < 94.f) switchPage(-1);
+        else if (x > 326.f) switchPage(1);
+        else {
+            const int page = pebbleTabs()[x < 210.f ? 0 : 1];
+            if (page >= 0) goToPage(page, 0);
+        }
+        return true;
+    }
+    for (int which : {kTopMusic, kTopGear}) {
+        if (std::abs(x - topX(which)) > 25.f) continue;
+        m_zone = Zone::Top;
+        m_topSel = which;
+        activateTop(which);
+    }
+    return true;
+}
+
+// A finger drags the screenfuls up and down; letting go settles on one.
+void CardsActivity::pebbleDrag(float dy, bool released) {
+    if (games().empty()) return;
+    const int last = (static_cast<int>(games().size()) - 1) / kPebbleScreen;
+    if (!released) {
+        m_screenPos = std::clamp(static_cast<float>(m_screen) - dy / kPebbleScreenStep, -0.25f, static_cast<float>(last) + 0.25f);
+        return;
+    }
+    const int to = std::clamp(m_screen + (dy < -80.f ? 1 : dy > 80.f ? -1 : 0), 0, last);
+    if (to == m_screen) return;
+    m_zone = Zone::Cards;
+    select(std::min(to * kPebbleScreen + sel() % kPebbleScreen, static_cast<int>(games().size()) - 1));
+}
+
+// Opening: the chosen one hops to the middle, wobbles, then swells to fill the screen.
 void CardsActivity::drawPebbleLaunch(nxui::Renderer& r) {
     const float t = clamp01(m_leaveT);
     const Game* g = m_leaveIndex >= 0 && m_leaveIndex < static_cast<int>(games().size()) ? &games()[(size_t)m_leaveIndex] : nullptr;
     if (g) {
-        const float go = easeInOut(t / 0.35f);
+        const float go = easeInOut(t / 0.4f);
         const nxui::Rect middle{640.f - 150.f, 360.f - 150.f, 300.f, 300.f};
         const nxui::Rect at = lerpRect(m_leaveFrom, middle, go);
-        const float turn = easeInOut((t - 0.3f) / 0.42f) * 9.42478f; // one and a half turns: it ends on its back
-        const float face = std::cos(turn);
-        const float grow = smoothstep(0.7f, 0.92f, t);
-        const float w = std::max(10.f, at.width * std::abs(face)) + grow * 1400.f, hgt = at.height + grow * 1100.f;
-        const nxui::Vec2 mid{at.x + at.width * 0.5f, at.y + at.height * 0.5f};
-        const nxui::Rect side{mid.x - w * 0.5f, mid.y - hgt * 0.5f, w, hgt};
-        const float radius = std::min(w, hgt) * 0.5f;
-        r.drawRoundedRect({side.x - 3.f, side.y - 3.f, side.width + 6.f, side.height + 6.f}, nxui::Color(1.f, 1.f, 1.f, 0.9f), radius + 3.f);
+        const float jelly = 0.12f * std::sin(t * 30.f) * clamp01((0.75f - t) * 3.f);
+        const float grow = smoothstep(0.65f, 0.93f, t);
+        const float w = at.width * (1.f + jelly) + grow * 1400.f, h = at.height * (1.f - jelly) + grow * 1100.f;
+        const nxui::Rect face{at.x + (at.width - w) * 0.5f, at.y + (at.height - h) * 0.5f, w, h};
+        const float radius = std::min(w, h) * 0.5f;
+        r.drawRoundedRect({face.x - 4.f, face.y - 4.f, face.width + 8.f, face.height + 8.f}, nxui::Color(1.f, 1.f, 1.f, 0.85f), radius + 4.f);
+        r.drawRoundedRect(face, nxui::Color(0.07f, 0.35f, 0.47f, 1.f), radius);
         auto it = m_art.find(g->id);
-        const nxui::Texture* tex = it != m_art.end() && it->second.card && it->second.card->valid() ? it->second.card.get() : nullptr;
-        r.drawRoundedRect(side, face >= 0.f ? nxui::Color(0.21f, 0.82f, 0.73f, 1.f) : nxui::Color(0.66f, 0.89f, 0.98f, 1.f), radius);
-        if (face >= 0.f && tex)
-            drawCover(r, tex, side, radius, kWhite, it->second.kind == ArtKind::Box ? 0.125f : 0.f, 0.f);
-        r.drawRoundedRect({side.x + side.width * 0.18f, side.y + 10.f, side.width * 0.64f, side.height * 0.24f},
-                          nxui::Color(1.f, 1.f, 1.f, 0.4f), std::min(side.width * 0.32f, side.height * 0.12f));
+        if (it != m_art.end() && it->second.card && it->second.card->valid())
+            drawCover(r, it->second.card.get(), face, radius, kWhite, it->second.kind == ArtKind::Box ? 0.125f : 0.f, 0.f);
+        glassBall(r, face, 1.f - grow);
     }
     const float black = m_left ? 1.f : smoothstep(0.82f, 1.f, t);
     if (black > 0.f) r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, black));
 }
 
-void CardsActivity::drawPebbleName(nxui::Renderer& r, float a) {
-    const Game* g = current();
-    if (!g) return;
-    const std::string name = fit(m_fTitle, g->name, 700.f);
-    const float w = measured(m_fTitle, name).x + 64.f;
-    const nxui::Rect label{640.f - w * 0.5f, 624.f, w, 60.f};
-    aeroPane(r, label, 30.f, a);
-    textMid(r, m_fTitle, name, label.x + 32.f, label.y + 30.f, nxui::Color(0.02f, 0.15f, 0.28f, a));
-}
-
-// The top bar: separate glass bubbles for category, time and battery, music and settings.
-void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
-    if (a <= 0.001f) return;
-    const nxui::Color ink(0.02f, 0.15f, 0.28f, a);
-    const bool top = m_zone == Zone::Top;
-    auto focus = [&](const nxui::Rect& b, int which, float radius) {
-        if (top && m_topSel == which)
-            r.drawRoundedRectOutline({b.x - 5.f, b.y - 5.f, b.width + 10.f, b.height + 10.f}, accent(a), radius + 5.f, 3.f);
-    };
-    const nxui::Rect category{24.f, 19.f, 232.f, 52.f};
-    pebbleGlass(r, category, 26.f, a);
-    const std::string name = fit(m_fPill, pageName(m_page), 200.f);
-    textMid(r, m_fPill, name, category.x + (category.width - measured(m_fPill, name).x) * 0.5f, 45.f, ink);
-    focus(category, kTopSort, 26.f);
-
-    const float wClock = measured(m_fPill, m_clock).x, wBattery = measured(m_fPill, m_battery).x;
-    const nxui::Rect status{1096.f - (wClock + wBattery + 108.f), 19.f, wClock + wBattery + 108.f, 52.f};
-    pebbleGlass(r, status, 26.f, a);
-    textMid(r, m_fPill, m_clock, status.x + 18.f, 45.f, ink);
-    switchu::battery_drawing::drawBattery(r, {status.x + 36.f + wClock, 34.f, 42.f, 22.f},
-                                          m_battery.empty() ? -1 : std::atoi(m_battery.c_str()), m_charging, a);
-    textMid(r, m_fPill, m_battery, status.x + 90.f + wClock, 45.f, ink);
-
-    for (int which : {kTopMusic, kTopGear}) {
-        const float cx = topX(which);
-        const nxui::Rect b{cx - 30.f, 15.f, 60.f, 60.f};
-        pebbleGlass(r, b, 30.f, a);
-        icon(r, which == kTopMusic ? "music" : "gear", cx, 45.f, 32.f, ink);
-        focus(b, which, 30.f);
-    }
-}
-
-// ---------------------------------------------------------------- animated (GIF) wallpapers
+// ---------------------------------------------------------------- live (GIF) wallpapers
 
 namespace {
-constexpr size_t kAnimFrames = 32;          // kept frames (longer ones are thinned out)
-constexpr int kAnimWidth = 640;             // and their width, to fit HOME's memory
-constexpr size_t kAnimDecodeLimit = 80u << 20;
+constexpr size_t kAnimFrames = 32;   // kept frames (longer ones are thinned out)
+constexpr int kAnimWidth = 640;      // and their width, to fit HOME's memory
+constexpr int kGifMaxPixels = 4096 * 2160;
 
-// How many pictures a GIF holds, read from its blocks without decoding them.
+// A GIF read one picture at a time, so a long or large one needs no more memory
+// than the picture being worked on. `keep` gets every composed picture.
+template <class Keep>
+bool readGif(const std::vector<std::uint8_t>& d, int& w, int& h, Keep keep) {
+    if (d.size() < 14 || std::memcmp(d.data(), "GIF8", 4) != 0) return false;
+    w = d[6] | d[7] << 8;
+    h = d[8] | d[9] << 8;
+    if (w <= 0 || h <= 0 || static_cast<long long>(w) * h > kGifMaxPixels) return false;
+    size_t i = 13;
+    const std::uint8_t* global = nullptr;
+    int globalColours = 0;
+    if (d[10] & 0x80) {
+        globalColours = 2 << (d[10] & 7);
+        global = d.data() + i;
+        i += static_cast<size_t>(globalColours) * 3;
+        if (i > d.size()) return false;
+    }
+    std::vector<std::uint8_t> canvas(static_cast<size_t>(w) * h * 4, 0), before, data, indexes;
+    int disposal = 0, clear = -1, delay = 10;
+    bool any = false;
+    auto blocks = [&](std::vector<std::uint8_t>* into) {
+        while (i < d.size() && d[i]) {
+            const size_t n = std::min<size_t>(d[i], d.size() - i - 1);
+            if (into) into->insert(into->end(), d.begin() + static_cast<long>(i) + 1, d.begin() + static_cast<long>(i + 1 + n));
+            i += n + 1;
+        }
+        ++i;
+    };
+    while (i < d.size()) {
+        const std::uint8_t kind = d[i++];
+        if (kind == 0x21 && i < d.size()) { // an extension
+            const std::uint8_t label = d[i++];
+            if (label == 0xF9 && i + 5 < d.size() && d[i] == 4) { // how the next picture is shown
+                disposal = (d[i + 1] >> 2) & 7;
+                delay = d[i + 2] | d[i + 3] << 8;
+                clear = (d[i + 1] & 1) ? d[i + 4] : -1;
+            }
+            blocks(nullptr);
+            continue;
+        }
+        if (kind != 0x2C || i + 9 > d.size()) break; // the end
+        const int left = d[i] | d[i + 1] << 8, top = d[i + 2] | d[i + 3] << 8;
+        const int fw = d[i + 4] | d[i + 5] << 8, fh = d[i + 6] | d[i + 7] << 8;
+        const std::uint8_t flags = d[i + 8];
+        i += 9;
+        const std::uint8_t* colours = global;
+        int count = globalColours;
+        if (flags & 0x80) {
+            count = 2 << (flags & 7);
+            if (i + static_cast<size_t>(count) * 3 > d.size()) break;
+            colours = d.data() + i;
+            i += static_cast<size_t>(count) * 3;
+        }
+        if (i >= d.size() || !colours || fw <= 0 || fh <= 0 || static_cast<long long>(fw) * fh > kGifMaxPixels) break;
+        const int minBits = d[i++];
+        if (minBits < 1 || minBits > 11) break;
+        data.clear();
+        blocks(&data);
+
+        // LZW.
+        const size_t need = static_cast<size_t>(fw) * fh;
+        indexes.clear();
+        indexes.reserve(need);
+        std::uint16_t prefix[4096];
+        std::uint8_t suffix[4096], stack[4097];
+        const int reset = 1 << minBits, stop = reset + 1;
+        for (int c = 0; c < reset; ++c) {
+            prefix[c] = 0;
+            suffix[c] = static_cast<std::uint8_t>(c);
+        }
+        int bits = minBits + 1, next = reset + 2, old = -1, first = 0;
+        std::uint32_t buffer = 0;
+        int held = 0;
+        size_t at = 0;
+        while (indexes.size() < need) {
+            while (held < bits && at < data.size()) {
+                buffer |= static_cast<std::uint32_t>(data[at++]) << held;
+                held += 8;
+            }
+            if (held < bits) break;
+            int code = static_cast<int>(buffer & ((1u << bits) - 1));
+            buffer >>= bits;
+            held -= bits;
+            if (code == reset) {
+                bits = minBits + 1;
+                next = reset + 2;
+                old = -1;
+                continue;
+            }
+            if (code == stop) break;
+            if (code > next || (old < 0 && code >= reset)) break; // damaged
+            int n = 0;
+            const int in = code;
+            if (old >= 0 && code == next) {
+                stack[n++] = static_cast<std::uint8_t>(first);
+                code = old;
+            }
+            while (code >= reset && n < 4096) {
+                stack[n++] = suffix[code];
+                code = prefix[code];
+            }
+            first = suffix[code];
+            stack[n++] = static_cast<std::uint8_t>(first);
+            while (n > 0 && indexes.size() < need) indexes.push_back(stack[--n]);
+            if (old >= 0 && next < 4096) {
+                prefix[next] = static_cast<std::uint16_t>(old);
+                suffix[next] = static_cast<std::uint8_t>(first);
+                ++next;
+                if (next == (1 << bits) && bits < 12) ++bits;
+            }
+            old = in;
+        }
+
+        // Onto the canvas.
+        if (disposal == 3) before = canvas;
+        const bool interlaced = flags & 0x40;
+        size_t p = 0;
+        const int starts[4] = {0, 4, 2, 1}, steps[4] = {8, 8, 4, 2};
+        for (int pass = 0; pass < (interlaced ? 4 : 1); ++pass)
+            for (int y = interlaced ? starts[pass] : 0; y < fh; y += interlaced ? steps[pass] : 1)
+                for (int x = 0; x < fw; ++x, ++p) {
+                    if (p >= indexes.size()) break;
+                    const int c = indexes[p];
+                    if (c == clear || c >= count || left + x >= w || top + y >= h) continue;
+                    std::uint8_t* out = &canvas[(static_cast<size_t>(top + y) * w + left + x) * 4];
+                    out[0] = colours[c * 3];
+                    out[1] = colours[c * 3 + 1];
+                    out[2] = colours[c * 3 + 2];
+                    out[3] = 255;
+                }
+        keep(canvas, delay > 1 ? static_cast<float>(delay) / 100.f : 0.1f);
+        any = true;
+        if (disposal == 2) {
+            for (int y = top; y < std::min(h, top + fh); ++y)
+                if (left < w) std::memset(&canvas[(static_cast<size_t>(y) * w + left) * 4], 0, static_cast<size_t>(std::min(fw, w - left)) * 4);
+        } else if (disposal == 3 && !before.empty()) {
+            canvas = before;
+        }
+        disposal = 0;
+        clear = -1;
+        delay = 10;
+    }
+    return any;
+}
+
+// How many pictures it holds, read from its blocks without decoding them.
 size_t gifFrameCount(const std::vector<std::uint8_t>& d) {
     if (d.size() < 14 || std::memcmp(d.data(), "GIF8", 4) != 0) return 0;
     size_t i = 13, frames = 0;
@@ -289,35 +609,37 @@ void CardsActivity::loadAnimation() {
         try {
             std::ifstream in(path, std::ios::binary | std::ios::ate);
             const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : 0;
-            if (size <= 0 || size > (32 << 20)) return out;
+            if (size <= 0 || size > (48 << 20)) {
+                out.failed = true;
+                return out;
+            }
             std::vector<std::uint8_t> data(static_cast<size_t>(size));
             in.seekg(0);
             if (!in.read(reinterpret_cast<char*>(data.data()), size)) return out;
-            int w = 0, h = 0, n = 0, ch = 0;
             const size_t count = gifFrameCount(data);
-            if (count < 2 || !stbi_info_from_memory(data.data(), static_cast<int>(data.size()), &w, &h, &ch)) return out;
-            if (w <= 0 || h <= 0 || static_cast<size_t>(w) * h * 4 > kAnimDecodeLimit / count) return out; // too big: stays still
-            int* delays = nullptr;
-            const std::unique_ptr<stbi_uc, void (*)(void*)> all(
-                stbi_load_gif_from_memory(data.data(), static_cast<int>(data.size()), &delays, &w, &h, &n, &ch, 4), stbi_image_free);
-            const std::unique_ptr<int, void (*)(void*)> times(delays, stbi_image_free);
-            if (!all || !times || n < 2) return out;
-            const int step = static_cast<int>((static_cast<size_t>(n) + kAnimFrames - 1) / kAnimFrames);
+            if (count < 2) return out; // a still GIF
+            const size_t step = (count + kAnimFrames - 1) / kAnimFrames;
+            size_t at = 0;
             float end = 0.f;
-            for (int i = 0; i < n; i += step) {
-                const stbi_uc* src = all.get() + static_cast<size_t>(w) * h * 4 * i;
-                Pixels px;
-                int fw = w, fh = h;
-                if (fw > kAnimWidth) px.rgba = scaledDown(src, fw, fh, kAnimWidth);
-                else px.rgba.assign(src, src + static_cast<size_t>(fw) * fh * 4);
-                px.w = fw;
-                px.h = fh;
-                for (int j = i; j < std::min(n, i + step); ++j) end += delays[j] > 10 ? static_cast<float>(delays[j]) / 1000.f : 0.1f;
-                out.frames.push_back(std::move(px));
-                out.ends.push_back(end);
-            }
+            int w = 0, h = 0;
+            const bool ok = readGif(data, w, h, [&](const std::vector<std::uint8_t>& canvas, float seconds) {
+                if (at++ % step == 0) {
+                    Pixels px;
+                    int fw = w, fh = h;
+                    if (fw > kAnimWidth) px.rgba = scaledDown(canvas.data(), fw, fh, kAnimWidth);
+                    else px.rgba = canvas;
+                    px.w = fw;
+                    px.h = fh;
+                    out.frames.push_back(std::move(px));
+                    out.ends.push_back(end);
+                }
+                end += seconds;
+                if (!out.ends.empty()) out.ends.back() = end;
+            });
+            if (!ok) out.failed = true;
         } catch (const std::bad_alloc&) {
             out = {};
+            out.failed = true;
         }
         return out;
     });
@@ -325,7 +647,10 @@ void CardsActivity::loadAnimation() {
 
 // One frame is uploaded at a time, so loading never stalls the screen.
 void CardsActivity::updateAnimation() {
-    if (m_animJob.valid() && m_animJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) m_animPending = m_animJob.get();
+    if (m_animJob.valid() && m_animJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        m_animPending = m_animJob.get();
+        if (m_animPending.failed) say("That GIF couldn't be played: try a smaller one.");
+    }
     const size_t at = m_animTex.size();
     if (at >= m_animPending.frames.size()) return;
     Pixels& px = m_animPending.frames[at];

@@ -340,7 +340,7 @@ private:
     std::unique_ptr<nxui::Texture> m_wallTex;
     std::future<Pixels> m_wallJob;
     // A GIF as the wallpaper (PebbleHome.inc).
-    struct Anim { std::vector<Pixels> frames; std::vector<float> ends; };
+    struct Anim { std::vector<Pixels> frames; std::vector<float> ends; bool failed = false; };
     std::future<Anim> m_animJob;
     Anim m_animPending;
     std::vector<std::unique_ptr<nxui::Texture>> m_animTex;
@@ -684,38 +684,24 @@ private:
     void drawBackground(nxui::Renderer& r);
     void drawTopBar(nxui::Renderer& r, float a);
     void drawCards(nxui::Renderer& r);
-    float m_pebblePageAt = -10.f; // when the page last changed
-    int m_gridPage = 0;             // Grid layout: the screenful shown
-    std::array<float, 12> m_follow{}; // each bubble trails the row at its own pace
-    float m_followAt = 0.f;
-    bool pebbleGrid() const;        // Settings > Look > Layout > Grid, in the Pebble style
-    void drawPebbleTop(nxui::Renderer& r, float a);
-    void drawPebbleName(nxui::Renderer& r, float a);
-    bool pebble() const; // Settings > Look > Style > Pebble (PebbleHome.inc)
-    // Bubble and Aero Glass (BubbleStyles.inc)
-    bool bubble() const;
-    bool aero() const;
-    bool ownStyle() const; // any of the three above
-    int bubbleLead() const;
-    static constexpr int kBubbleScreen = 14; // bubbles to a screen
-    void drawStyleSky(nxui::Renderer& r);
-    bool styleRect(int index, nxui::Rect& card, float& chosen);
-    void drawStyleCards(nxui::Renderer& r);
-    void drawSystemBubbles(nxui::Renderer& r, float a);
-    void drawStylePanel(nxui::Renderer& r, float a);
-    void drawStyleTop(nxui::Renderer& r, float a);
-    void drawStyleLaunch(nxui::Renderer& r);
-    void bubbleNavigate(int move, bool up, bool down, bool a);
-    bool styleTouch(float x, float y);
-    std::string playedLine(const Game& g) const;
-    int m_bubbleScreen = 0, m_bubblePage = -1, m_chosen = -1, m_chosenPage = -1;
-    float m_chosenAt = -10.f;
-    bool pebbleRect(int index, nxui::Rect& card, float& chosen);
+    // Settings > Customisation > Style > Pebble (PebbleHome.inc)
+    static constexpr int kPebbleScreen = 14; // bubbles to a screen
+    bool pebble() const;
+    bool pebbleLive() const;
+    bool pebbleMoving() const;
+    void updatePebble(float dt);
     void drawPebbleSky(nxui::Renderer& r);
-    void drawBubble(nxui::Renderer& r, const Game& g, const nxui::Rect& b, float a);
+    bool pebbleRect(int index, nxui::Rect& card, float& chosen, float* fade = nullptr);
     void drawPebbles(nxui::Renderer& r);
-    void drawPebblePanel(nxui::Renderer& r, float a);
+    void drawPebbleTitle(nxui::Renderer& r, float a);
+    std::array<int, 2> pebbleTabs() const;
+    void drawPebbleTop(nxui::Renderer& r, float a);
+    void pebbleNavigate(int move, bool up, bool down, bool a, bool b);
+    bool pebbleTouch(float x, float y);
+    void pebbleDrag(float dy, bool released);
     void drawPebbleLaunch(nxui::Renderer& r);
+    int m_screen = 0, m_chosen = -1, m_chosenPage = -1; // the screenful shown; the game just chosen
+    float m_screenPos = 0.f, m_pebblePageAt = -10.f, m_chosenAt = -10.f;
     void drawCardExtras(nxui::Renderer& r); // after the blur: glass cards, badges, the sheen
     void drawLaunch(nxui::Renderer& r);
     void drawPanel(nxui::Renderer& r, float a);
