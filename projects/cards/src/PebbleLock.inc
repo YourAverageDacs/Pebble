@@ -7,6 +7,34 @@ const nxui::Rect kPage{36.f, 28.f, 1208.f, 664.f};
 constexpr float kPageRadius = 26.f;
 constexpr float kPi = 3.14159265f;
 constexpr float kRevealFor = 1.3f; // HOME's parts appearing, all done by then
+const nxui::Vec2 kRestPull{-128.f, 104.f}; // from the page's corner to where its tip lies
+
+nxui::Vec2 unit(const nxui::Vec2& v) {
+    const float len = std::sqrt(v.x * v.x + v.y * v.y);
+    return len > 0.001f ? nxui::Vec2{v.x / len, v.y / len} : nxui::Vec2{-0.776f, 0.631f};
+}
+
+// The page only comes away towards the left and down, and never quite to nothing.
+nxui::Vec2 heldPull(nxui::Vec2 v) {
+    v.x = std::min(v.x, -30.f);
+    v.y = std::max(v.y, 0.f);
+    const float len = std::sqrt(v.x * v.x + v.y * v.y);
+    if (len < 60.f) v = {v.x * 60.f / len, v.y * 60.f / len};
+    return v;
+}
+
+// How far that way the corner has to go for the whole page to be off.
+float fullPull(const nxui::Vec2& dir) {
+    return 2.f * (std::abs(dir.x) * kPage.width + std::abs(dir.y) * kPage.height) - kPi * 64.f + 40.f;
+}
+
+// 0 at rest .. 1 off.
+float peeled(const nxui::Vec2& pull) {
+    const float rest = std::sqrt(kRestPull.x * kRestPull.x + kRestPull.y * kRestPull.y);
+    const float len = std::sqrt(pull.x * pull.x + pull.y * pull.y);
+    const float q = (len - rest) / (fullPull(unit(pull)) - rest);
+    return q > 0.999f ? 1.f : std::max(0.f, q);
+}
 
 using Poly = std::vector<nxui::Vec2>;
 
@@ -58,9 +86,19 @@ void CardsActivity::resetPeel(bool open) {
     m_peel = open ? 1.f : 0.f;
     m_peelOpen = open;
     m_peelDrag = false;
+    m_pull = kRestPull;
+    if (open) {
+        const nxui::Vec2 dir = unit(kRestPull);
+        const float full = fullPull(dir);
+        m_pull = {dir.x * full, dir.y * full};
+    }
+    m_pullVel = {0.f, 0.f};
+    m_fling = 0.f;
     m_revealAt = -100.f;
 }
 
+// The page follows the finger: where it pulls is where the corner goes, as fast as it goes.
+// Let go far enough (or with a flick) and it carries on off; otherwise it falls back.
 bool CardsActivity::pebbleLockGate(float dt) {
     auto& in = app().input();
     using B = nxui::Button;
@@ -69,23 +107,46 @@ bool CardsActivity::pebbleLockGate(float dt) {
     password = m_pwSet || m_pwSetup;
 #endif
     if (password && m_peelOpen && m_peel >= 1.f) return false; // the password's turn
+    const float right = kPage.x + kPage.width, top = kPage.y;
     if (m_lockIn > 0.25f) {
+        if (in.touchDown()) { // grab it, wherever it is (also on its way off or back)
+            m_peelDrag = true;
+            m_peelOpen = false;
+            m_fingerAt = {in.touchX(), in.touchY()};
+            m_grab = {right + m_pull.x - m_fingerAt.x, top + m_pull.y - m_fingerAt.y};
+            m_grabbed = std::sqrt(m_grab.x * m_grab.x + m_grab.y * m_grab.y) < 280.f;
+            m_pullVel = {0.f, 0.f};
+        }
+        if (m_peelDrag && in.isTouching()) {
+            const nxui::Vec2 finger{in.touchX(), in.touchY()};
+            const nxui::Vec2 step{finger.x - m_fingerAt.x, finger.y - m_fingerAt.y};
+            m_fingerAt = finger;
+            if (m_grabbed) { // caught near the corner: it settles right under the finger
+                const float keep = std::exp(-std::sqrt(step.x * step.x + step.y * step.y) / 90.f);
+                m_grab = {m_grab.x * keep, m_grab.y * keep};
+            }
+            const nxui::Vec2 was = m_pull;
+            m_pull = heldPull({finger.x + m_grab.x - right, finger.y + m_grab.y - top});
+            if (dt > 0.f) { // how fast the finger has it going
+                const float mix = std::min(1.f, dt * 25.f);
+                m_pullVel = {m_pullVel.x + ((m_pull.x - was.x) / dt - m_pullVel.x) * mix,
+                             m_pullVel.y + ((m_pull.y - was.y) / dt - m_pullVel.y) * mix};
+            }
+        }
+        if (m_peelDrag && (in.touchUp() || !in.isTouching())) {
+            m_peelDrag = false;
+            const nxui::Vec2 dir = unit(m_pull);
+            const float along = m_pullVel.x * dir.x + m_pullVel.y * dir.y;
+            const float reach = std::sqrt(m_pull.x * m_pull.x + m_pull.y * m_pull.y);
+            const bool tapped = std::abs(in.touchDeltaX()) < 20.f && std::abs(in.touchDeltaY()) < 20.f
+                                && in.touchStartX() > 1000.f && in.touchStartY() < 260.f;
+            if (tapped || (along > -350.f && reach + along * 0.22f > 440.f)) {
+                m_peelOpen = true;
+                m_fling = std::clamp(along, tapped ? 300.f : 900.f, 5000.f);
+                m_audio.play("activation");
+            }
+        }
         if (!m_peelOpen) {
-            if (in.touchDown()) {
-                m_peelDrag = true;
-                m_peelFrom = m_peel;
-            }
-            if (m_peelDrag && in.isTouching()) // towards the bottom left
-                m_peel = clamp01(m_peelFrom + (-in.touchDeltaX() + 0.7f * in.touchDeltaY()) / 1000.f);
-            if (m_peelDrag && in.touchUp()) {
-                m_peelDrag = false;
-                const bool tapped = std::abs(in.touchDeltaX()) < 20.f && std::abs(in.touchDeltaY()) < 20.f
-                                    && in.touchStartX() > 1000.f && in.touchStartY() < 260.f;
-                if (tapped || m_peel > 0.25f) {
-                    m_peelOpen = true;
-                    m_audio.play("activation");
-                }
-            }
             bool pressed = false;
             for (B b : {B::A, B::B, B::X, B::Y, B::L, B::R, B::ZL, B::ZR, B::Plus, B::Minus,
                         B::DUp, B::DDown, B::DLeft, B::DRight})
@@ -93,16 +154,32 @@ bool CardsActivity::pebbleLockGate(float dt) {
             if (pressed) {
                 m_peelOpen = true;
                 m_peelDrag = false;
+                m_fling = 300.f;
                 m_audio.play("activation");
             }
         }
     }
     if (!m_peelDrag) {
-        const float to = m_peelOpen ? 1.f : 0.f;
-        // Slow to lift, quick in the middle, soft to finish.
-        const float step = m_settings.motion ? dt * (0.7f + 1.5f * std::sin(kPi * clamp01(m_peel))) : 1.f;
-        m_peel = m_peel < to ? std::min(to, m_peel + step) : std::max(to, m_peel - step);
+        if (m_peelOpen) { // carries on the way it was going, gathering speed
+            const nxui::Vec2 dir = unit(m_pull);
+            const float full = fullPull(dir);
+            float reach = std::sqrt(m_pull.x * m_pull.x + m_pull.y * m_pull.y);
+            m_fling = std::min(5000.f, m_fling + 4500.f * dt);
+            reach = m_settings.motion ? std::min(full, reach + m_fling * dt) : full;
+            m_pull = {dir.x * reach, dir.y * reach};
+        } else if (!m_settings.motion) {
+            m_pull = kRestPull;
+            m_pullVel = {0.f, 0.f};
+        } else { // falls back, keeping the speed it was let go with
+            for (float left = std::min(dt, 0.1f); left > 0.f; left -= 1.f / 120.f) {
+                const float h = std::min(left, 1.f / 120.f);
+                m_pullVel.x += ((kRestPull.x - m_pull.x) * 121.f - m_pullVel.x * 22.f) * h;
+                m_pullVel.y += ((kRestPull.y - m_pull.y) * 121.f - m_pullVel.y * 22.f) * h;
+                m_pull = heldPull({m_pull.x + m_pullVel.x * h, m_pull.y + m_pullVel.y * h});
+            }
+        }
     }
+    m_peel = peeled(m_pull);
     if (!password && m_peelOpen && m_peel >= 1.f && m_unlockT < 0.f) beginUnlock();
     return true;
 }
@@ -137,9 +214,8 @@ void CardsActivity::drawPebbleLock(nxui::Renderer& r) {
     // Where the corner has got to, and the fold that takes it there: the page
     // curls over a roller and lies back on itself.
     const float breathe = m_settings.motion && !m_peelDrag ? std::sin(m_decoTime * 2.f) * 7.f * (1.f - clamp01(q * 8.f)) : 0.f;
-    const float far = std::pow(q, 1.25f);
     const nxui::Vec2 corner{right, kPage.y};
-    const nxui::Vec2 tip{corner.x - (128.f + breathe) - 2600.f * far, corner.y + (104.f + breathe * 0.8f) + 1420.f * far};
+    const nxui::Vec2 tip{corner.x + m_pull.x - breathe, corner.y + m_pull.y + breathe * 0.8f};
     const float dx = corner.x - tip.x, dy = corner.y - tip.y;
     const float length = std::sqrt(dx * dx + dy * dy);
     const nxui::Vec2 n{dx / length, dy / length};

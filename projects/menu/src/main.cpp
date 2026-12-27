@@ -522,6 +522,13 @@ int main(int argc, char* argv[]) {
                   configLoaded ? "Load startup settings END" : "No readable settings, using defaults");
         diag::begin("UI", "Select and construct activity BEGIN");
         // NXToggle's Home screen choice: CardsNX's card row instead of HomeNX's.
+        {   // A fresh install has no choice yet: Pebble (CardsNX's HOME) is it.
+            std::error_code ec;
+            if (!std::filesystem::exists("sdmc:/config/CardsNX/frontend.txt", ec) && !ec) {
+                std::filesystem::create_directories("sdmc:/config/CardsNX", ec);
+                std::ofstream("sdmc:/config/CardsNX/frontend.txt") << "cards\n";
+            }
+        }
         std::string homeStyle;
         std::getline(std::ifstream("sdmc:/config/CardsNX/frontend.txt"), homeStyle);
         // A CardsNX start that crashes is followed by a safe one; if that crashes too, HomeNX's

@@ -695,7 +695,10 @@ private:
     // Pebble's lock screen: a picture whose corner peels away to the wallpaper.
     float m_peel = 0.f;                          // 0: a corner lifted, 1: peeled off
     bool m_peelOpen = false, m_peelDrag = false; // on its way off; a finger has it
-    float m_peelFrom = 0.f;
+    bool m_grabbed = false;                      // the finger took it by the corner
+    nxui::Vec2 m_pull{-128.f, 104.f}, m_pullVel{0.f, 0.f}; // corner to tip, and how it moves
+    nxui::Vec2 m_grab{0.f, 0.f}, m_fingerAt{0.f, 0.f};
+    float m_fling = 0.f;                         // on its way off: how fast
     float m_revealAt = -100.f;                   // when HOME's parts started to appear
     bool m_peelFonts = false;
     nxui::Font m_fPeelTime, m_fPeelDate;

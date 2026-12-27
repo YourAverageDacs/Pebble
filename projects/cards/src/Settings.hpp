@@ -70,7 +70,7 @@ struct Settings {
     int accent = 0;           // the focus colour (see kAccents)
     int glass = 1;            // 0 clear, 1 frosted, 2 dark
     int layout = 0;           // 0 the row, 1 Halo: the chosen game in the middle (Settings > Look > Layout)
-    int style = 0;            // 0 the glass look, 1 Material 3, 2 Soft, 3 Snow (Settings > Look > Style)
+    int style = 5;            // 0 the glass look, 1 Material 3, 2 Soft, 3 Snow, 5 Pebble (Settings > Look > Style)
     int gameCardDisplay = 0;
     int gameCardIcons = 0;
     bool showInsertedGameCardIcon() const { return gameCardIcons >= 1; }

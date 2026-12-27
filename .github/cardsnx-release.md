@@ -1,7 +1,17 @@
 **Pebble** is a bubble-style HOME screen for modded Switch consoles (V1, V2 and Lite), built on [CardsNX](https://github.com/ad3333m/CardsNX) by ad3333m. Licensed GPL-3, as CardsNX is.
 
-### Turn it on
-Install as CardsNX (NXToggle > Home screen > Use CardsNX as HOME, then restart), then choose **Settings > Customisation > Style > Pebble**.
+### Install
+You need a Switch running Atmosphère.
+
+1. Back up your SD card, or at least its `atmosphere`, `switch` and `config` folders.
+2. Download **HomeNX-full.zip** from the [latest release](https://github.com/YourAverageDacs/Pebble/releases/tag/latest).
+3. Turn the console fully off and put the SD card in a computer.
+4. Extract the zip to the root of the SD card, merging folders and replacing files.
+5. Put the card back and boot your CFW as usual. Pebble is your HOME menu.
+
+If HOME looks different (you used CardsNX before), choose **Settings > Customisation > Style > Pebble**.
+
+**Black screen?** Delete `atmosphere/contents/0100000000001000` from the SD card. The normal HOME menu comes back.
 
 ### Controls
 | Button | Does |
@@ -23,7 +33,7 @@ Install as CardsNX (NXToggle > Home screen > Use CardsNX as HOME, then restart),
 **Settings > Customisation > Moving background** turns the movement of Pebble's wallpaper off.
 
 ### Lock screen
-Your picture on a page in a dark frame, with the time and date and a lifted top-right corner. Drag the corner (or press any button) to peel it away and see the wallpaper, then enter your password if you have one.
+Your picture on a page in a dark frame, with the time and date and a lifted top-right corner. The page follows your finger, in any direction down or to the left, at your speed. Flick it or drag it far and it comes off; let go early or drag it back and it settles again. Any button also peels it. Then enter your password if you have one.
 
 - **Settings > Lock screen > Lock screen** turns it on or off (on by default in Pebble).
 - **Picture**: choose what's on the page.
