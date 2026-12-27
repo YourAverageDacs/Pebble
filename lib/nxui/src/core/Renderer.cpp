@@ -831,6 +831,27 @@ void Renderer::drawTexture(const Texture* tex, const Rect& dest, const Color& ti
     addQuad(dest.x, dest.y, dest.right(), dest.bottom(), 0, 0, 1, 1, tint);
 }
 
+void Renderer::drawTextureMesh(const Texture* tex, const Rect& dest, int cols, int rows,
+                               const std::function<void(float, float, Vec2&, float&)>& at) {
+    if (!tex || cols <= 0 || rows <= 0) return;
+    bindTexture(tex->descriptorSlot());
+    struct Point { float x, y; Vec2 uv; Color colour; };
+    auto point = [&](int i, int j) {
+        const float fx = static_cast<float>(i) / cols, fy = static_cast<float>(j) / rows;
+        Point p{dest.x + dest.width * fx, dest.y + dest.height * fy, {fx, fy}, Color::white()};
+        at(fx, fy, p.uv, p.colour.a);
+        return p;
+    };
+    auto add = [&](const Point& p) { addVertex(p.x, p.y, p.uv.x, p.uv.y, p.colour); };
+    for (int j = 0; j < rows; ++j)
+        for (int i = 0; i < cols; ++i) {
+            if (m_vtxCount + 6 > GpuDevice::MAX_VERTICES) return;
+            const Point a = point(i, j), b = point(i + 1, j), c = point(i + 1, j + 1), d = point(i, j + 1);
+            add(a); add(b); add(c);
+            add(a); add(c); add(d);
+        }
+}
+
 void Renderer::drawTextureSub(const Texture* tex, const Rect& src, const Rect& dest, const Color& tint) {
     if (!tex) return;
     float tw = (float)tex->width(), th = (float)tex->height();

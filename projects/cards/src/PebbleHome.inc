@@ -3,6 +3,8 @@
 // light (or your own picture or GIF). Included at the end of CardsActivity.cpp.
 
 namespace {
+#include "PebbleWallpaper.inc"
+
 constexpr float kPebbleSize = 124.f;
 constexpr float kPebbleScreenStep = 560.f; // how far one screenful scrolls
 
@@ -67,6 +69,10 @@ bool CardsActivity::pebbleMoving() const {
 // The screenful glides up or down to the one holding the chosen game.
 void CardsActivity::updatePebble(float dt) {
     if (!pebble()) return;
+    if (!m_pebbleWall && m_settings.wallpaper.empty()) { // once, the first time it's wanted
+        m_pebbleWall = std::make_unique<nxui::Texture>();
+        if (m_pebbleWall->loadFromMemory(app().gpu(), app().renderer(), kPebbleWallPng, sizeof(kPebbleWallPng))) pictureArrived();
+    }
     const int want = games().empty() ? 0 : sel() / kPebbleScreen;
     if (want != m_screen) {
         m_screen = want;
@@ -86,61 +92,43 @@ void CardsActivity::updatePebble(float dt) {
 
 // ---------------------------------------------------------------- the wallpaper
 
+// The stock picture, bent gently so its band of light rolls like water. A second,
+// faint copy moving at another pace lets light drift across the band.
 void CardsActivity::drawPebbleSky(nxui::Renderer& r) {
     if (const nxui::Texture* wall = wallFrame()) { // your own picture or GIF
         drawCover(r, wall, {0.f, 0.f, 1280.f, 720.f}, 0.f, kWhite);
         return;
     }
-    const float time = m_settings.motion && m_settings.bgMotion ? m_decoTime : 0.f;
-    const float lift = m_screenPos * 26.f; // the water follows the scrolling, a little
-    r.drawGradientRect({0.f, 0.f, 1280.f, 360.f}, nxui::Color(0.13f, 0.27f, 0.44f, 1.f), nxui::Color(0.08f, 0.49f, 0.69f, 1.f));
-    r.drawGradientRect({0.f, 360.f, 1280.f, 360.f}, nxui::Color(0.08f, 0.49f, 0.69f, 1.f), nxui::Color(0.11f, 0.42f, 0.47f, 1.f));
-
-    // Soft rays from the top right, slowly swinging.
-    for (int i = 0; i < 4; ++i) {
-        const float sway = std::sin(time * 0.11f + static_cast<float>(i) * 1.7f) * 60.f;
-        const float foot = 180.f + 260.f * static_cast<float>(i) + sway;
-        r.drawTriangle({1180.f, -40.f}, {foot, 560.f}, {foot + 110.f, 560.f}, nxui::Color(0.75f, 0.92f, 1.f, 0.028f));
+    if (!m_pebbleWall || !m_pebbleWall->valid()) { // (not up yet)
+        r.drawGradientRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.07f, 0.36f, 1.f), nxui::Color(0.02f, 0.45f, 0.96f, 1.f));
+        return;
     }
-
-    // Waves of light: ribbons that travel and swell.
-    auto wave = [&](float x, float base, float swing, float length, float shift) {
-        const float swell = 1.f + 0.22f * std::sin(time * 0.23f + shift);
-        return base + swing * swell * std::sin(x / length + time * 0.33f + shift)
-               + swing * 0.45f * std::sin(x / (length * 0.47f) - time * 0.21f + shift * 1.6f);
+    const bool moving = m_settings.motion && m_settings.bgMotion;
+    const float time = moving ? m_decoTime : 0.f;
+    const float move = moving ? 1.f : 0.f;
+    const float scroll = m_screenPos * 0.012f; // the water follows the scrolling, a little
+    constexpr float turn = 6.28318f;
+    // How much a point moves: the sky hardly, the band of light fully, the very edges not.
+    auto weight = [](float x, float y) {
+        const float band = easeInOut((y - 0.34f) / 0.28f) * (1.f - easeInOut((y - 0.86f) / 0.14f));
+        const float sky = 0.18f * clamp01(y * 6.f) * clamp01((1.f - y) * 6.f);
+        return std::max(band, sky) * (0.65f + 0.35f * std::sin(x * 3.14159f));
     };
-    auto ribbon = [&](float base, float swing, float length, float shift, float thick, const nxui::Color& c) {
-        constexpr float step = 20.f;
-        for (float x = 0.f; x < 1280.f; x += step) {
-            const float a = wave(x, base, swing, length, shift), b = wave(x + step, base, swing, length, shift);
-            // (the band thins and widens along its length)
-            const float ha = thick * (0.65f + 0.35f * std::sin(x / 170.f + time * 0.4f + shift));
-            const float hb = thick * (0.65f + 0.35f * std::sin((x + step) / 170.f + time * 0.4f + shift));
-            r.drawTriangle({x, a - ha}, {x + step, b - hb}, {x + step, b + hb}, c);
-            r.drawTriangle({x, a - ha}, {x + step, b + hb}, {x, a + ha}, c);
-        }
+    auto bend = [&](float x, float y, float t, nxui::Vec2& uv) {
+        const float w = weight(x, y);
+        uv.x = x + move * 0.022f * std::sin(turn * (y * 1.3f + t * 0.045f)) * std::sin(3.14159f * x);
+        uv.y = y + move * w * (0.032f * std::sin(turn * (x * 0.9f - t * 0.065f)) + 0.016f * std::sin(turn * (x * 1.9f + t * 0.097f) + 1.3f))
+               + w * scroll;
+        uv.x = clamp01(uv.x);
+        uv.y = clamp01(uv.y);
     };
-    auto edge = [&](float base, float swing, float length, float shift, float thick, const nxui::Color& c) {
-        for (float x = 0.f; x < 1280.f; x += 16.f)
-            r.drawLine({x, wave(x, base, swing, length, shift)}, {x + 16.f, wave(x + 16.f, base, swing, length, shift)}, c, thick);
-    };
-    for (int i = 3; i >= 1; --i)
-        ribbon(455.f - lift, 40.f, 190.f, 0.f, 16.f * static_cast<float>(i), nxui::Color(0.6f, 0.95f, 1.f, 0.06f));
-    edge(455.f - lift, 40.f, 190.f, 0.f, 3.f, nxui::Color(0.92f, 1.f, 1.f, 0.75f));
-    ribbon(505.f - lift * 0.7f, 32.f, 150.f, 2.1f, 14.f, nxui::Color(0.7f, 0.96f, 1.f, 0.07f));
-    edge(505.f - lift * 0.7f, 32.f, 150.f, 2.1f, 2.f, nxui::Color(0.82f, 0.97f, 1.f, 0.4f));
-    ribbon(610.f - lift * 0.4f, 26.f, 230.f, 4.0f, 44.f, nxui::Color(0.55f, 1.f, 0.95f, 0.045f));
-
-    for (int i = 0; i < 22; ++i) { // bubbles drifting up, swaying
-        const float s = 6.f + static_cast<float>((i * 37) % 36);
-        const float x = static_cast<float>((i * 263) % 1280) + 16.f * std::sin(time * 0.5f + static_cast<float>(i));
-        const float rise = static_cast<float>((i * 149) % 800) + time * (6.f + static_cast<float>(i % 5) * 3.f)
-                           + m_screenPos * (20.f + s);
-        const float y = 760.f - std::fmod(rise, 800.f);
-        r.drawCircle({x, y}, s, nxui::Color(0.75f, 0.93f, 1.f, 0.07f), 40);
-        r.drawRoundedRectOutline({x - s, y - s, s * 2.f, s * 2.f}, nxui::Color(0.85f, 0.97f, 1.f, 0.2f), s, 1.5f);
-        r.drawCircle({x - s * 0.35f, y - s * 0.4f}, s * 0.16f, nxui::Color(1.f, 1.f, 1.f, 0.4f), 16);
-    }
+    r.drawTextureMesh(m_pebbleWall.get(), {0.f, 0.f, 1280.f, 720.f}, 40, 30,
+                      [&](float x, float y, nxui::Vec2& uv, float&) { bend(x, y, time, uv); });
+    if (!moving) return;
+    r.drawTextureMesh(m_pebbleWall.get(), {0.f, 0.f, 1280.f, 720.f}, 32, 20, [&](float x, float y, nxui::Vec2& uv, float& alpha) {
+        bend(x, y, -time * 0.8f + 7.f, uv);
+        alpha = 0.34f * weight(x, y) * (0.75f + 0.25f * std::sin(turn * (x * 0.7f - time * 0.05f)));
+    });
 }
 
 // ---------------------------------------------------------------- the bubbles

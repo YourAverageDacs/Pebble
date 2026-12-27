@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <nxui/core/Types.hpp>
 #include <nxui/core/GpuDevice.hpp>
 #ifdef NXUI_BACKEND_DEKO3D
@@ -118,6 +119,10 @@ public:
     void drawTexture(const Texture* tex, const Rect& dest, const Color& tint = Color::white());
     void drawTextureSub(const Texture* tex, const Rect& src, const Rect& dest, const Color& tint = Color::white());
     void drawTextureRounded(const Texture* tex, const Rect& dest, float radius, const Color& tint = Color::white());
+    // A texture over a grid of cols x rows cells that can bend: at(x, y) takes a grid
+    // point (0..1 across dest) and gives where to sample (uv, 0..1) and how opaque.
+    void drawTextureMesh(const Texture* tex, const Rect& dest, int cols, int rows,
+                         const std::function<void(float x, float y, Vec2& uv, float& alpha)>& at);
     void drawTextureSubRounded(const Texture* tex, const Rect& src, const Rect& dest,
                                float radius, const Color& tint = Color::white());
     void drawTextureDisc(const Texture* tex, const Vec2& center, float radius,

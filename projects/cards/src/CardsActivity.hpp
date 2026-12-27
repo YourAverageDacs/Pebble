@@ -691,6 +691,7 @@ private:
     bool pebbleMoving() const;
     void updatePebble(float dt);
     void drawPebbleSky(nxui::Renderer& r);
+    std::unique_ptr<nxui::Texture> m_pebbleWall; // the stock picture
     bool pebbleRect(int index, nxui::Rect& card, float& chosen, float* fade = nullptr);
     void drawPebbles(nxui::Renderer& r);
     void drawPebbleTitle(nxui::Renderer& r, float a);
