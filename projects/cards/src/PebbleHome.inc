@@ -265,21 +265,33 @@ void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
                 nxui::Color(1.f, 1.f, 1.f, (page == m_page ? 1.f : 0.65f) * a));
     }
 
-    // Date, time, battery; then music and settings, round, the bar's own height.
+    // Date | time | battery, then music and settings, round, the bar's own height.
     char date[24] = "";
     const std::time_t now = std::time(nullptr);
     if (const std::tm* tm = std::localtime(&now)) std::strftime(date, sizeof(date), "%a %m/%d", tm);
-    const float wDate = measured(m_fBody, date).x, wClock = measured(m_fPill, m_clock).x, wBattery = measured(m_fBody, m_battery).x;
-    const float width = wDate + wClock + wBattery + 116.f;
+    const float wDate = measured(m_fBody, date).x, wClock = measured(m_fPill, m_clock).x, wNow = measured(m_fBody, m_battery).x;
+    // The percentage has room for "100%", and ends a clear step before the battery.
+    const float wCharge = std::max(wNow, measured(m_fBody, "100%").x);
+    constexpr float pad = 20.f, split = 29.f, gap = 12.f, cell = 34.f, nub = 5.f;
+    const float bolt = m_charging ? 18.f : 0.f;
+    const float width = pad + wDate + split + wClock + split + bolt + wCharge + gap + cell + nub + pad;
     const nxui::Rect status{1137.f - width, 23.f, width, 42.f};
     smokePill(r, status, a);
-    float x = status.x + 20.f;
+    float x = status.x + pad;
+    auto divide = [&](float at) { r.drawRect({at, 34.f, 1.f, 20.f}, nxui::Color(1.f, 1.f, 1.f, 0.22f * a)); };
     textMid(r, m_fBody, date, x, 44.f, pale);
-    x += wDate + 14.f;
+    x += wDate;
+    divide(x + split * 0.5f);
+    x += split;
     textMid(r, m_fPill, m_clock, x, 44.f, white);
-    x += wClock + 18.f;
-    textMid(r, m_fBody, m_battery, x, 44.f, pale);
-    switchu::battery_drawing::drawBattery(r, {x + wBattery + 8.f, 35.f, 34.f, 18.f},
+    x += wClock;
+    divide(x + split * 0.5f);
+    const float cellX = status.x + status.width - pad - nub - cell;
+    textMid(r, m_fBody, m_battery, cellX - gap - wNow, 44.f, pale);
+    if (m_charging)
+        switchu::battery_drawing::drawLightningBolt(r, {cellX - gap - wNow - 18.f, 36.f, 16.f, 16.f},
+                                                    nxui::Color(0.3f, 0.9f, 0.45f, a), nxui::Color(0.f, 0.f, 0.f, 0.f), 0.f);
+    switchu::battery_drawing::drawBattery(r, {cellX, 35.f, cell, 18.f},
                                           m_battery.empty() ? -1 : std::atoi(m_battery.c_str()), m_charging, a);
     for (int which : {kTopMusic, kTopGear}) {
         const float cx = topX(which);
