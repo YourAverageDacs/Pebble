@@ -7,8 +7,6 @@ namespace {
 
 constexpr float kPebbleSize = 124.f;
 constexpr float kPebbleScreenStep = 560.f; // how far one screenful scrolls
-constexpr float kOpenFor = 0.5f;          // a pebble flipping into its start screen
-constexpr float kPageStep = 1220.f;       // from one start screen to the next
 
 // Where a bubble sits on its screen: rows of 5, 4, 5.
 nxui::Vec2 pebbleSpot(int slot) {

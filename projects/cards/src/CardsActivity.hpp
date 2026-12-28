@@ -698,6 +698,8 @@ private:
     void drawCards(nxui::Renderer& r);
     // Settings > Customisation > Style > Pebble (PebbleHome.inc)
     static constexpr int kPebbleScreen = 14; // bubbles to a screen
+    static constexpr float kOpenFor = 0.5f;    // a pebble flipping into its start screen
+    static constexpr float kPageStep = 1220.f; // from one start screen to the next
     bool pebble() const;
     bool pebbleLive() const;
     bool pebbleMoving() const;
