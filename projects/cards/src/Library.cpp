@@ -955,7 +955,7 @@ std::vector<std::uint8_t> cardArt(const Game& game, const std::string& key, bool
     }
     const std::string base = std::string(kCacheDir) + "/" + hexId(game.id);
     if (game.homebrew && !game.fullCard) { // apps have no box art: their icon makes the card (unless one was chosen)
-        if (boxArt && std::filesystem::exists(base + ".coverme")) {
+        if (std::filesystem::exists(base + ".coverme")) {
             const auto mine = readFile(base + ".coverme");
             if (opensHere(std::string(mine.begin(), mine.end()))) return mine; // (one saved that can't open: ignored)
         }
@@ -965,7 +965,7 @@ std::vector<std::uint8_t> cardArt(const Game& game, const std::string& key, bool
     const std::string grid = base + ".grid", box = base + ".box", banner = base + ".card";
     kind = ArtKind::Grid;
     // Chosen by hand (+ > Card picture): kept for good.
-    if (boxArt && std::filesystem::exists(base + ".coverme")) {
+    if (std::filesystem::exists(base + ".coverme")) {
         const auto mine = readFile(base + ".coverme");
         if (opensHere(std::string(mine.begin(), mine.end()))) return mine;
     }

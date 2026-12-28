@@ -11,7 +11,6 @@ const nxui::Rect kStartGear{606.f, 54.f, 68.f, 62.f};
 const nxui::Rect kStartCard{448.f, 242.f, 384.f, 226.f};
 const nxui::Rect kStartButton{545.f, 418.f, 190.f, 38.f};
 constexpr size_t kRecentsKept = 10;
-constexpr float kDotStep = 26.f;
 }
 
 std::string CardsActivity::startKeyOf(const Game& g) { return g.path.empty() ? idText(g.id) : g.path; }
@@ -129,28 +128,50 @@ void CardsActivity::startForget(const std::string& key) {
     wantArt();
 }
 
-// The page is off. A game that's still running is asked about first.
+// The page is off. Peeling a running game closes it: no question.
 void CardsActivity::startPeeled() {
     const std::vector<std::string> list = startList();
     if (m_startAt < 1 || m_startAt > static_cast<int>(list.size())) return;
     const std::string key = list[(size_t)m_startAt - 1];
     const Game* g = current();
     if (g && isRunning(g->id)) {
-        m_startAsk = true;
-        m_startClose = false;
-        openMenu(trf("Close {game}?", {g->name}), {
-            action("Close it", [this, name = g->name]() {
-                m_startClose = true;
 #ifdef SWITCHU_MENU
-                m_launcher.terminateApplication();
+        m_launcher.terminateApplication();
 #endif
-                say(trf("Closing {game}...", {name}));
-            }, true),
-            action("Cancel", [] {}),
-        });
-        return;
+        say(trf("Closing {game}...", {g->name}));
     }
     startForget(key);
+}
+
+// The pictures for the start pages are read ahead: the newest three, and the
+// game the cursor rests on, so a page opens with its art already there.
+void CardsActivity::preloadStartArt() {
+    if (!m_settings.startScreen || !m_settings.startArt || m_dragging || m_leaving) return;
+    std::vector<Job> jobs;
+    auto add = [&](const Game& g) {
+        if (!g.action.empty()) return;
+        Art& art = m_art[g.id];
+        art.lastAccess = ++m_artAccess;
+        if (art.bg || art.bgAsked || m_time < art.retryAt) return;
+        art.bgAsked = true;
+        jobs.push_back({g, kBackground, m_artGen});
+    };
+    if (app().gpu().imageMemoryUsed() + (16ull << 20) >= kArtworkBudget) return;
+    if (m_zone == Zone::Cards && m_time - m_chosenAt > 0.12f)
+        if (const Game* g = current()) add(*g);
+    if (m_settings.recentsTab && m_time > 2.f) {
+        const std::vector<std::string> list = startList();
+        for (size_t i = 0; i < list.size() && i < 3; ++i) {
+            int page = 0, index = 0;
+            if (startFind(list[i], page, index)) add(pageGames(page)[(size_t)index]);
+        }
+    }
+    if (jobs.empty()) return;
+    {
+        std::lock_guard<std::mutex> lk(m_mu);
+        for (Job& j : jobs) m_jobs.push_front(std::move(j));
+    }
+    m_cv.notify_all();
 }
 
 // Every frame: the glide, and the corner.
@@ -188,17 +209,6 @@ void CardsActivity::updateStartScreens(float dt) {
     if (!m_startAt) return;
     if (!m_leaving && !m_locked) startFocus();
     peelSettle(m_startPeel, kStartPage, dt, m_settings.motion);
-    if (m_startAsk) {
-        if (!m_menu.empty()) return;
-        m_startAsk = false;
-        if (m_startClose) {
-            const std::vector<std::string> list = startList();
-            startForget(list[(size_t)m_startAt - 1]);
-        } else {
-            m_startPeel.open = false; // the page back down
-        }
-        return;
-    }
     if (m_startPeel.open && m_startPeel.q >= 1.f && m_menu.empty() && !m_optOpen && !m_leaving) startPeeled();
 }
 
@@ -261,8 +271,8 @@ void CardsActivity::updateStartInput(float dt) {
     if (in.isDown(B::Plus)) openOptions();
     if (in.isDown(B::X)) askClose();
     if (in.isDown(B::Minus)) openNotifications();
-    if (in.isDown(B::L)) openDiscord();
-    if (in.isDown(B::R)) openQuick();
+    if (m_settings.buttonL && in.isDown(B::L)) openDiscord();
+    if (m_settings.buttonR && in.isDown(B::R)) openQuick();
 }
 
 // A on a bubble.
@@ -332,7 +342,7 @@ void CardsActivity::startWantArt() {
             const int i = m_startAt - 1 + d;
             int page = 0, index = 0;
             if (i < 0 || i >= static_cast<int>(list.size()) || !startFind(list[(size_t)i], page, index)) continue;
-            add(pageGames(page)[(size_t)index], kBackground);
+            if (m_settings.startArt) add(pageGames(page)[(size_t)index], kBackground);
             add(pageGames(page)[(size_t)index], kCard);
         }
     }
@@ -448,8 +458,10 @@ void CardsActivity::drawStartPage(nxui::Renderer& r, const Game& g, float x0, co
     const Art* have = art != m_art.end() ? &art->second : nullptr;
     // A game's wide picture fills the page; an app's small icon washed over it looked empty.
     const bool wide = have && have->bg && have->bg->valid() && have->bg->width() >= 320;
-    const nxui::Texture* back = wide ? have->bg.get() : nullptr;
-    const auto fitted = fitOf(g.id, true);
+    const nxui::Texture* art_ = wide && m_settings.startArt ? have->bg.get() : nullptr;
+    const nxui::Texture* back = m_settings.startArt ? art_ : m_pebbleWall && m_pebbleWall->valid() ? m_pebbleWall.get() : nullptr;
+    auto fitted = fitOf(g.id, true);
+    if (!m_settings.startArt) fitted = {1.f, 0.f, 0.f};
     nxui::Rect rect = kStartPage;
     rect.x += x0;
     const float q = clamp01(peel.q);
@@ -522,7 +534,7 @@ void CardsActivity::drawStartPage(nxui::Renderer& r, const Game& g, float x0, co
         const nxui::Texture* title = !tex && have && have->iconKind == ArtKind::Title && have->icon && have->icon->valid()
                                          ? have->icon.get() : nullptr;
         if (title) {
-            if (wide) drawCover(r, have->bg.get(), inner, 9.f, nxui::Color(0.5f, 0.56f, 0.66f, a), 0.f, 0.f);
+            if (art_) drawCover(r, art_, inner, 9.f, nxui::Color(0.5f, 0.56f, 0.66f, a), 0.f, 0.f);
             else r.drawRoundedRect(inner, nxui::Color(seed.r * 0.55f, seed.g * 0.55f, seed.b * 0.55f + 0.08f, a), 9.f);
             const float roomW = inner.width - 36.f, roomH = 150.f;
             const float s = std::min(roomW / title->width(), roomH / title->height());
@@ -534,8 +546,8 @@ void CardsActivity::drawStartPage(nxui::Renderer& r, const Game& g, float x0, co
         if (!title) {
             float trim = 0.f;
             bool fill = tex != nullptr;
-            if (!tex && wide) {
-                tex = have->bg.get();
+            if (!tex && art_) {
+                tex = art_;
                 fill = true;
             }
             if (!tex && have && have->card && have->card->valid()) {
@@ -618,18 +630,46 @@ void CardsActivity::drawStartScreens(nxui::Renderer& r) {
     arrow(22.f - bob, 1.f);
     if (m_startAt < count) arrow(1258.f + bob, -1.f);
 
-    // The bar: home and dots in the middle, the time and battery on the right.
+    // The bar.
     const float bar = clamp01(opening ? u * 3.f : m_startPos * 1.6f);
-    const nxui::Color white(1.f, 1.f, 1.f, bar);
-    r.drawGradientRect({0.f, 0.f, 1280.f, 44.f}, nxui::Color(0.08f, 0.09f, 0.11f, 0.97f * bar), nxui::Color(0.f, 0.f, 0.f, 0.97f * bar));
-    r.drawRect({0.f, 44.f, 1280.f, 1.f}, nxui::Color(0.6f, 0.75f, 1.f, 0.28f * bar));
-    if (m_settings.recentsTab) drawRecentDots(r, 22.f, count, m_startAt, bar);
-    else icon(r, "home", 640.f, 22.f, 24.f, white);
-    const float cellX = 1214.f;
-    const float wNow = measured(m_fBody, m_battery).x;
-    switchu::battery_drawing::drawBattery(r, {cellX, 13.f, 34.f, 18.f}, m_battery.empty() ? -1 : std::atoi(m_battery.c_str()),
-                                          m_charging, bar);
-    textMid(r, m_fBody, m_battery, cellX - 12.f - wNow, 22.f, white);
-    const float wClock = measured(m_fPill, m_clock).x;
-    textMid(r, m_fPill, m_clock, cellX - 34.f - wNow - wClock, 22.f, white);
+    if (classicBar()) {
+        drawClassicBar(r, bar, false, m_settings.recentsTab ? count : 0, m_startAt);
+        return;
+    }
+    // Pebble's: the time far left, the battery far right, its nub towards the number.
+    const bool black = m_settings.startBarBlack;
+    if (black) {
+        r.drawGradientRect({0.f, 0.f, 1280.f, 44.f}, nxui::Color(0.08f, 0.09f, 0.11f, 0.97f * bar), nxui::Color(0.f, 0.f, 0.f, 0.97f * bar));
+        r.drawRect({0.f, 44.f, 1280.f, 1.f}, nxui::Color(0.6f, 0.75f, 1.f, 0.28f * bar));
+    }
+    const nxui::Color white(1.f, 1.f, 1.f, bar), ink(0.f, 0.02f, 0.08f, 0.45f * bar);
+    // Without the bar everything keeps a dark rim, readable on any picture.
+    static const nxui::Vec2 kRim[8] = {{-2.f, 0.f}, {2.f, 0.f}, {0.f, -2.f}, {0.f, 2.f},
+                                       {-1.5f, -1.5f}, {1.5f, -1.5f}, {-1.5f, 1.5f}, {1.5f, 1.5f}};
+    auto say_ = [&](const std::string& text, float x) {
+        if (!black)
+            for (const nxui::Vec2& o : kRim) textMid(r, m_fPill, text, x + o.x, 22.f + o.y, ink);
+        textMid(r, m_fPill, text, x, 22.f, white);
+    };
+    if (m_settings.recentsTab) drawRecentDots(r, 22.f, count, m_startAt, bar); // (on their own dark capsule)
+    else {
+        if (!black)
+            for (const nxui::Vec2& o : kRim) icon(r, "home", 640.f + o.x, 22.f + o.y, 24.f, ink);
+        icon(r, "home", 640.f, 22.f, 24.f, white);
+    }
+    say_(m_clock, 24.f);
+    const nxui::Rect cell{1222.f, 13.f, 34.f, 18.f};
+    const int level = m_battery.empty() ? 0 : std::clamp(std::atoi(m_battery.c_str()), 0, 100);
+    const float nubX = cell.x - 4.f;
+    if (!black) {
+        r.drawRoundedRect({nubX - 2.f, cell.y - 3.f, cell.width + 9.f, cell.height + 6.f}, ink, 6.f);
+    }
+    r.drawRoundedRectOutline(cell, white, 4.f, 2.f);
+    r.drawRect({nubX, cell.y + 5.f, 3.f, 8.f}, white);
+    const float fill = (cell.width - 6.f) * static_cast<float>(level) / 100.f;
+    const nxui::Color charge = level <= 15 && !m_charging ? nxui::Color(1.f, 0.3f, 0.3f, bar) : nxui::Color(0.3f, 0.9f, 0.45f, bar);
+    if (fill > 0.5f) r.drawRect({cell.x + cell.width - 3.f - fill, cell.y + 3.f, fill, cell.height - 6.f}, charge);
+    if (m_charging)
+        switchu::battery_drawing::drawLightningBolt(r, {cell.x + 9.f, cell.y + 1.f, 16.f, 16.f}, white, ink, 1.f);
+    if (m_settings.batteryPct) say_(m_battery, nubX - 12.f - measured(m_fPill, m_battery).x);
 }

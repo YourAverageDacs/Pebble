@@ -4465,7 +4465,8 @@ bool unzipOne(const std::string& zip, const char* name, const std::string& out) 
     if (!ok) std::remove(out.c_str());
     return ok;
 }
-constexpr int kStyles = 6;
+constexpr int kStyleIds[] = {0, 5}; // Default and Pebble
+constexpr int kStyles = 2;
 } // namespace
 
 std::vector<CardsActivity::IntroStep> CardsActivity::introSteps() const {
@@ -4528,7 +4529,7 @@ void CardsActivity::updateIntro(float dt) {
         for (size_t i = 0; i < m_introHits.size(); ++i)
             if (m_introHits[i].contains(x, y)) hit = static_cast<int>(i);
         if (step.kind == kIntroStyle && hit >= 0 && hit < kStyles) {
-            m_settings.style = hit;
+            m_settings.style = kStyleIds[hit];
             applyLayout(m3(), halo(), m_settings.gameStyle, steam());
             m_settings.save();
             m_audio.play("navigation");
@@ -4550,8 +4551,9 @@ void CardsActivity::updateIntro(float dt) {
     }
     if (step.kind == kIntroStyle) { // left and right try each style on, live
         const int d = left ? -1 : right ? 1 : 0;
-        if (d && m_settings.style + d >= 0 && m_settings.style + d < kStyles) {
-            m_settings.style += d;
+        const int at = m_settings.style == 5 ? 1 : 0;
+        if (d && at + d >= 0 && at + d < kStyles) {
+            m_settings.style = kStyleIds[at + d];
             applyLayout(m3(), halo(), m_settings.gameStyle, steam());
             m_settings.save();
             m_audio.play("navigation");
@@ -4767,17 +4769,17 @@ void CardsActivity::drawIntro(nxui::Renderer& r) {
             centred(m_fHead, "Pick a style", 110.f + rise, ink.withAlpha(ea));
             centred(m_fBody, "It changes as you choose. Settings > Look > Style changes it later.", 156.f + rise, quiet.withAlpha(ea));
             for (int i = 0; i < kStyles; ++i) {
-                const bool on = m_settings.style == i;
+                const bool on = m_settings.style == kStyleIds[i];
                 const float de = easeOut(m_introStepIn * 1.6f - 0.12f * static_cast<float>(i));
                 const float tw = std::min(260.f, (1140.f - 20.f * (kStyles - 1)) / kStyles), x0 = (1280.f - tw * kStyles - 20.f * (kStyles - 1)) * 0.5f;
                 nxui::Rect tile{x0 + (tw + 20.f) * static_cast<float>(i), 250.f + 40.f * (1.f - de), tw, tw * 146.f / 260.f};
                 if (on) tile = scaled(tile, 1.06f);
                 m_introHits.push_back(tile);
                 r.drawRoundedRect({tile.x + 6.f, tile.y + 14.f, tile.width, tile.height}, nxui::Color(0.f, 0.f, 0.f, 0.4f * de * a), 22.f);
-                drawStylePreview(r, tile, i, de * a);
+                drawStylePreview(r, tile, kStyleIds[i], de * a);
                 if (on) r.drawRoundedRectOutline({tile.x - 5.f, tile.y - 5.f, tile.width + 10.f, tile.height + 10.f},
                                                  hue.withAlpha(ring * de * a), 8.f, 5.f);
-                const std::string name = kStyleNames[i];
+                const std::string name = kStyleNames[kStyleIds[i]];
                 textMid(r, m_fLabel, name, tile.x + (tile.width - measured(m_fLabel, name).x) * 0.5f, tile.y + tile.height + 36.f,
                         (on ? hue : quiet).withAlpha(de * a));
             }
@@ -4976,7 +4978,7 @@ void CardsActivity::openOptions() {
             wantArt();
         }));
         pictures.back().glyph = "restart";
-        pictures.push_back(action("Card picture", [this, g]() { openTitlePicker(g, true); }));
+        pictures.push_back(action(pebble() ? "Bubble Picture" : "Card picture", [this, g]() { openTitlePicker(g, true); }));
         pictures.back().glyph = "copy";
         pictures.push_back(action(pebble() ? "Start screen picture" : "Background picture",
                                   [this, g]() { openTitlePicker(g, false, {}, true); }));
@@ -4985,7 +4987,7 @@ void CardsActivity::openOptions() {
             pictures.push_back(action("Start button picture", [this, g]() { openTitlePicker(g, false, {}, false, true); }));
             pictures.back().glyph = "photo";
         }
-        pictures.push_back(action("Resize and crop the card picture", [this, g]() { openFit(g, false); }));
+        pictures.push_back(action(pebble() ? "Resize and crop the bubble picture" : "Resize and crop the card picture", [this, g]() { openFit(g, false); }));
         pictures.back().glyph = "photo";
         pictures.push_back(action("Resize and crop the background", [this, g]() { openFit(g, true); }));
         pictures.back().glyph = "photo";
@@ -6386,7 +6388,7 @@ void CardsActivity::drawPicker(nxui::Renderer& r) {
     const std::string title = m_pickWall == 4 ? "Pictures to shuffle" : m_pickWall == 3 ? "Album" : m_pickWall == 2 ? "Lock screen picture" : m_pickWall == 1 ? "Background"
                             : m_pickStart    ? "Start button picture"
                             : m_pickHero     ? (pebble() ? "Start screen picture" : "Background picture")
-                            : m_pickCover    ? "Card picture" : "Title picture";
+                            : m_pickCover    ? (pebble() ? "Bubble Picture" : "Card picture") : "Title picture";
     textMid(r, m_fTitle, title, kPickCard.x + 72.f, kPickCard.y + 46.f + dy, kWhite.withAlpha(a));
     const float nameX = kPickCard.x + 92.f + measured(m_fTitle, title).x;
     const std::string hint = m_pickWall == 4 ? "A Select    Y All    L R More    B Done"
@@ -8649,32 +8651,19 @@ void CardsActivity::buildSettings() {
     m_sheet.push_back(std::move(home));
 
     Section look{"Customisation", "gear", {}};
-    look.rows.push_back(choice("Style", [this]() { return std::string(kStyleNames[std::clamp(m_settings.style, 0, kStyles - 1)]); },
-        [this, save](int d) {
-            m_settings.style = (m_settings.style + d + kStyles) % kStyles;
-            applyLayout(m3(), halo(), m_settings.gameStyle, steam());
-            save();
-        }, "Material 3: a rail, big round shapes and the colours of the chosen game"));
-    look.rows.push_back(choice("A on a game (SmokeNX)",
-        [this]() { return std::string(m_settings.deckPlay == 1 ? "A game page first" : "Straight into the game"); },
+    look.rows.push_back(choice("Style", [this]() { return std::string(pebble() ? "Pebble" : "Default"); },
         [this, save](int) {
-            m_settings.deckPlay = m_settings.deckPlay == 1 ? 0 : 1;
+            m_settings.style = m_settings.style == 5 ? 0 : 5;
+            applyLayout(m3(), halo(), m_settings.gameStyle, steam());
+            m_sheetRebuild = true; // (Pebble Settings comes or goes: not from inside its own row)
             save();
-        }, "SmokeNX: A starts the game, or opens its page with a big Play button"));
-    look.rows.push_back(choice("Layout", [this]() { return std::string(pebble() ? "Fixed" : halo() ? "Halo" : "Default"); },
+        }, "Pebble has its own tab: Pebble Settings"));
+    if (!pebble()) look.rows.push_back(choice("Layout", [this]() { return std::string(halo() ? "Halo" : "Default"); },
         [this, save](int) {
             m_settings.layout = halo() ? 0 : 1;
             applyLayout(m3(), halo(), m_settings.gameStyle, steam());
             save();
         }, "Halo: the chosen game in the middle, the others either side"));
-    look.rows.push_back(choice("Game style", [this]() { return std::string(kGameStyleNames[std::clamp(m_settings.gameStyle, 0, 4)]); },
-        [this, save](int d) {
-            m_settings.gameStyle = (m_settings.gameStyle + d + 5) % 5;
-            applyLayout(m3(), halo(), m_settings.gameStyle, steam());
-            applyTheme();
-            loadGameStyle();
-            save();
-        }, "HOME dressed as a game you love (its pictures download the first time)"));
     if (!m3()) look.rows.push_back(choice("Highlight colour", // (Material 3 and Soft: the game's colour)
         [this]() { return std::string(kAccents[std::clamp(m_settings.accent, 0, kAccentCount - 1)].name); },
         [this, save](int d) {
@@ -8736,7 +8725,7 @@ void CardsActivity::buildSettings() {
     look.rows.push_back(std::move(wall));
     look.rows.push_back(slider("Background softness", [this]() { return m_settings.haze * 100 / 80; },
         [this, save](int v) { m_settings.haze = v * 80 / 100; save(); }, "A haze over the game's art"));
-    look.rows.push_back(toggle("Moving background", [this]() { return m_settings.bgMotion; },
+    if (!pebble()) look.rows.push_back(toggle("Moving background", [this]() { return m_settings.bgMotion; },
         [this, save]() { m_settings.bgMotion = !m_settings.bgMotion; save(); }, "The art drifts slowly"));
     // The bar's extras in one place (four rows of Look before).
     MenuItem bar = action("Status bar", [this, save]() {
@@ -8747,9 +8736,9 @@ void CardsActivity::buildSettings() {
                 m_clock24 = m_settings.clock24;
                 save();
             }));
-        items.push_back(toggle("Free space in the bar", [this]() { return m_settings.showFree; },
+        if (!pebble()) items.push_back(toggle("Free space in the bar", [this]() { return m_settings.showFree; },
             [this, save]() { m_settings.showFree = !m_settings.showFree; save(); }));
-        items.push_back(toggle("Temperature in the bar", [this]() { return m_settings.showTemp; },
+        if (!pebble()) items.push_back(toggle("Temperature in the bar", [this]() { return m_settings.showTemp; },
             [this, save]() { m_settings.showTemp = !m_settings.showTemp; save(); },
             "Red, and a warning, when the Switch gets hot"));
         items.push_back(toggle("Nextendo players", [this]() { return m_settings.players; },
@@ -8758,17 +8747,6 @@ void CardsActivity::buildSettings() {
     });
     bar.detail = "The clock, free space, temperature and Nextendo players";
     look.rows.push_back(std::move(bar));
-    look.rows.push_back(toggle("Recents Tab", [this]() { return m_settings.recentsTab; },
-        [this, save]() { m_settings.recentsTab = !m_settings.recentsTab; m_startAt = 0; m_startPos = 0.f; save(); },
-        "Pebble: opened games wait to the right of HOME until peeled away"));
-    look.rows.push_back(choice("Recents indicator", [this]() {
-            static const char* const kNames[] = {"Dots at the bottom", "Arrow on the right", "Hidden"};
-            return std::string(kNames[std::clamp(m_settings.recentsHint, 0, 2)]);
-        }, [this, save](int d) { m_settings.recentsHint = (m_settings.recentsHint + d + 3) % 3; save(); },
-        "Pebble: how HOME shows there are recent games"));
-    look.rows.push_back(toggle("Start screen", [this]() { return m_settings.startScreen; },
-        [this, save]() { m_settings.startScreen = !m_settings.startScreen; save(); },
-        "Pebble: a page with a Start button before a game opens"));
 #ifdef SWITCHU_MENU
     { // Read when HOME starts (HomeNX's main.cpp): 1920x1080 when docked.
         std::string want;
@@ -8846,16 +8824,6 @@ void CardsActivity::buildSettings() {
     };
     lockPicture.detail = "One of yours or a screenshot: the page you peel away, with the clock on it";
     lockTab.rows.push_back(std::move(lockPicture));
-    lockTab.rows.push_back(choice("Unlock animation", [this]() {
-            static const char* const kNames[] = {"Bubble pop", "Rain drop", "Float up", "Burst", "Flip", "Classic"};
-            return std::string(kNames[std::clamp(m_settings.unlockAnim, 0, 5)]);
-        }, [this, save](int d) { m_settings.unlockAnim = (m_settings.unlockAnim + d + 6) % 6; save(); },
-        "Pebble: how HOME appears once the lock screen opens"));
-    lockTab.rows.push_back(choice("Border", [this]() {
-            static const char* const kNames[] = {"Dark", "Blend with picture", "Stretch picture"};
-            return std::string(kNames[std::clamp(m_settings.lockBorder, 0, 2)]);
-        }, [this, save](int d) { m_settings.lockBorder = (m_settings.lockBorder + d + 3) % 3; save(); },
-        "Pebble: the lock screen's edge"));
     lockTab.rows.push_back(action("Try the lock screen", [this]() { lock(false); }));
     MenuItem pool = action("Choose wallpapers to shuffle", [this]() { openGallery(4); });
     m_lockPlaylist = switchu::lockpicture::playlist();
@@ -8876,6 +8844,66 @@ void CardsActivity::buildSettings() {
         [this, save]() { m_settings.lockGameBanner = !m_settings.lockGameBanner; save(); },
         "Behind the clock: the open game's HOME background"));
     m_sheet.push_back(std::move(lockTab));
+
+    if (pebble()) { // everything that is Pebble's, in one place
+        Section peb{"Pebble Settings", "sun", {}};
+        auto head = [](const char* name) {
+            MenuItem row;
+            row.kind = MenuItem::Header;
+            row.label = name;
+            return row;
+        };
+        auto flag = [this, save](const char* name, bool cards::Settings::*field, const char* detail) {
+            return toggle(name, [this, field]() { return m_settings.*field; },
+                          [this, save, field]() { m_settings.*field = !(m_settings.*field); save(); }, detail);
+        };
+        peb.rows.push_back(head("Status bar"));
+        peb.rows.push_back(choice("Status bar style", [this]() { return std::string(m_settings.classicBar ? "Classic" : "Pebble"); },
+            [this, save](int) {
+                m_settings.classicBar = !m_settings.classicBar;
+                save();
+            }, "Classic: a black bar with the home icon, open apps, the time and battery"));
+        peb.rows.push_back(flag("Battery percentage", &cards::Settings::batteryPct, "The number beside the battery"));
+        peb.rows.push_back(flag("Free space in the bar", &cards::Settings::showFree, "Pebble bar, on HOME"));
+        peb.rows.push_back(flag("Temperature in the bar", &cards::Settings::showTemp, "Pebble bar, on HOME"));
+        peb.rows.push_back(head("HOME"));
+        peb.rows.push_back(flag("Moving wallpaper", &cards::Settings::bgMotion, "Pebble's wallpaper rolls slowly"));
+        peb.rows.push_back(toggle("Recents Tab", [this]() { return m_settings.recentsTab; },
+            [this, save]() { m_settings.recentsTab = !m_settings.recentsTab; m_startAt = 0; m_startPos = 0.f; save(); },
+            "Opened games wait to the right of HOME until peeled away"));
+        peb.rows.push_back(choice("Recents indicator", [this]() {
+                static const char* const kNames[] = {"Dots at the bottom", "Arrow on the right", "Hidden"};
+                return std::string(kNames[std::clamp(m_settings.recentsHint, 0, 2)]);
+            }, [this, save](int d) { m_settings.recentsHint = (m_settings.recentsHint + d + 3) % 3; save(); },
+            "How HOME shows there are recent games"));
+        peb.rows.push_back(head("Start screen"));
+        peb.rows.push_back(flag("Start screen", &cards::Settings::startScreen, "A page with a Start button before a game opens"));
+        peb.rows.push_back(flag("Game art on the page", &cards::Settings::startArt, "Off: Pebble's own picture on the page you peel"));
+        peb.rows.push_back(flag("Black status bar", &cards::Settings::startBarBlack,
+                                "Pebble bar on the start page. Off: outlined icons on the wallpaper"));
+        peb.rows.push_back(head("Lock screen"));
+        peb.rows.push_back(choice("Unlock animation", [this]() {
+                static const char* const kNames[] = {"Bubble pop", "Rain drop", "Float up", "Burst", "Flip", "Classic"};
+                return std::string(kNames[std::clamp(m_settings.unlockAnim, 0, 5)]);
+            }, [this, save](int d) { m_settings.unlockAnim = (m_settings.unlockAnim + d + 6) % 6; save(); },
+            "How HOME appears once the lock screen opens"));
+        peb.rows.push_back(choice("Border", [this]() {
+                static const char* const kNames[] = {"Dark", "Blend with picture", "Stretch picture"};
+                return std::string(kNames[std::clamp(m_settings.lockBorder, 0, 2)]);
+            }, [this, save](int d) { m_settings.lockBorder = (m_settings.lockBorder + d + 3) % 3; save(); },
+            "The lock screen's edge"));
+        m_sheet.push_back(std::move(peb));
+    }
+
+    Section quickTabs{"Quick Tabs", "dots", {}};
+    quickTabs.rows.push_back(toggle("L button: Discord", [this]() { return m_settings.buttonL; },
+        [this, save]() { m_settings.buttonL = !m_settings.buttonL; save(); }, "Off: pressing L does nothing"));
+    quickTabs.rows.push_back(toggle("R button: Quick Settings", [this]() { return m_settings.buttonR; },
+        [this, save]() { m_settings.buttonR = !m_settings.buttonR; save(); }, "Off: pressing R does nothing"));
+    quickTabs.rows.push_back(choice("Quick Settings theme", [this]() { return std::string(m_settings.quickTheme ? "Aero" : "Default"); },
+        [this, save](int) { m_settings.quickTheme = m_settings.quickTheme ? 0 : 1; save(); },
+        "Aero: dark, glassy bubbles"));
+    m_sheet.push_back(std::move(quickTabs));
 
     Section sound{"Sound", "music", {}};
 #ifdef SWITCHU_MENU
@@ -9312,9 +9340,9 @@ void CardsActivity::buildSettings() {
     m_updateInstalled = switchu::manager::ReleaseUpdater::installedVersion(); // (a file: not every frame)
     updates.rows.push_back(info("Installed", [this]() { return m_updateInstalled; }));
 #else
-    updates.rows.push_back(info("CardsNX", []() { return shownVersion(); }));
+    updates.rows.push_back(info("PebblesNX", []() { return shownVersion(); }));
 #endif
-    MenuItem upd = action("CardsNX updates", [this]() {
+    MenuItem upd = action("PebblesNX updates", [this]() {
 #ifdef SWITCHU_MENU
         if (static_cast<Update>(m_update.load()) == Update::Idle) runUpdate();
         openTask(Task::Update);
@@ -9323,7 +9351,7 @@ void CardsActivity::buildSettings() {
 #endif
     });
     upd.value = [this]() { return updateRowLabel(); };
-    upd.detail = "Downloads the newest HomeNX and CardsNX";
+    upd.detail = "Downloads the newest PebblesNX release";
     updates.rows.push_back(std::move(upd));
     MenuItem log = action("Update log", [this]() { openUpdateLog(); });
     log.detail = "What changed in each update";
@@ -9351,7 +9379,7 @@ void CardsActivity::buildSettings() {
     m_sheet.push_back(std::move(updates));
 
     Section about{"About", "dots", {}};
-    about.rows.push_back(info("CardsNX", []() { return shownVersion(); }));
+    about.rows.push_back(info("PebblesNX", []() { return shownVersion(); }));
     about.rows.push_back(info("System version", [this]() { return m_console.firmware.empty() ? std::string("-") : m_console.firmware; }));
     about.rows.push_back(info("Atmosphere", [this]() { return m_console.atmosphere.empty() ? std::string("-") : m_console.atmosphere; }));
     about.rows.push_back(info("Games", [this]() { return std::to_string(m_pages[kGames].size()); }));
@@ -9437,8 +9465,13 @@ void CardsActivity::buildSettings() {
     // His order (Settings > Home > Settings tab order); tabs new since go after.
     const auto& wanted = m_settings.sheetOrder;
     auto rank = [&wanted](const Section& sec) {
-        const auto it = std::find(wanted.begin(), wanted.end(), sec.name);
-        return it == wanted.end() ? 1000 : static_cast<int>(it - wanted.begin());
+        auto it = std::find(wanted.begin(), wanted.end(), sec.name);
+        float after = 0.f;
+        if (it == wanted.end() && sec.name == "Pebble Settings") {
+            it = std::find(wanted.begin(), wanted.end(), std::string("Lock screen"));
+            after = 0.5f;
+        }
+        return it == wanted.end() ? 1000.f : static_cast<float>(it - wanted.begin()) + after;
     };
     std::stable_sort(m_sheet.begin(), m_sheet.end(), [&rank](const Section& x, const Section& y) { return rank(x) < rank(y); });
 }
@@ -10128,7 +10161,7 @@ CardsActivity::TaskView CardsActivity::taskView() {
             break;
 #ifdef SWITCHU_MENU
         case Task::Update: {
-            v.title = "CardsNX updates";
+            v.title = "PebblesNX updates";
             v.icon = "download";
             std::string version, error;
             std::uint64_t size = 0;
@@ -10775,6 +10808,15 @@ float CardsActivity::sheetRowY(const std::vector<MenuItem>& rows, size_t index) 
 bool CardsActivity::updateSheet(float dt) {
     auto& in = app().input();
     using B = nxui::Button;
+    if (m_sheetRebuild) { // same tab, same row, new list
+        m_sheetRebuild = false;
+        const std::string tab = m_sheetSec < static_cast<int>(m_sheet.size()) ? std::string(m_sheet[(size_t)m_sheetSec].name) : std::string();
+        buildSettings();
+        for (size_t i = 0; i < m_sheet.size(); ++i)
+            if (std::string(m_sheet[i].name) == tab) m_sheetSec = static_cast<int>(i);
+        m_sheetSec = std::clamp(m_sheetSec, 0, std::max(0, static_cast<int>(m_sheet.size()) - 1));
+        m_sheetRow = std::clamp(m_sheetRow, 0, std::max(0, static_cast<int>(m_sheet[(size_t)m_sheetSec].rows.size()) - 1));
+    }
     if (m_sheet.empty()) return false;
     const int sections = static_cast<int>(m_sheet.size());
     auto rows = [this]() -> std::vector<MenuItem>& { return m_sheet[(size_t)m_sheetSec].rows; };
@@ -11993,6 +12035,17 @@ void CardsActivity::onUpdate(float dt) {
                 it->second.bg.reset();
                 it->second.bgAsked = false;
             } else if (it != m_art.end() && m_pickSaveCover) { // the card's new picture
+                app().gpu().waitIdle();
+                { // (one of the old picture still on its way would land over the new one)
+                    std::lock_guard<std::mutex> lk(m_mu);
+                    const std::uint64_t id = m_pickSaveId;
+                    m_jobs.erase(std::remove_if(m_jobs.begin(), m_jobs.end(),
+                                                [id](const Job& j) { return j.game.id == id && j.what == kCard; }), m_jobs.end());
+                    m_done.erase(std::remove_if(m_done.begin(), m_done.end(),
+                                                [id](const auto& d) { return d.id == id && d.what == kCard; }), m_done.end());
+                }
+                forgetShown(m_pickSaveId);
+                it->second.retryAt = 0.f;
                 it->second.card.reset();
                 it->second.cardAsked = false;
                 m_thumbs.erase(m_pickSaveId);
@@ -12097,8 +12150,8 @@ void CardsActivity::onUpdate(float dt) {
         const int now = m_update.load();
         if (now != lastUpdate) {
             if (lastUpdate >= 0) {
-                if (now == static_cast<int>(Update::Installed)) say("CardsNX is updated. Restart to finish.");
-                else if (now == static_cast<int>(Update::UpToDate)) say("CardsNX is up to date.");
+                if (now == static_cast<int>(Update::Installed)) say("PebblesNX is updated. Restart to finish.");
+                else if (now == static_cast<int>(Update::UpToDate)) say("PebblesNX is up to date.");
                 else if (now == static_cast<int>(Update::Available)) say("An update is ready: choose Install.");
                 else if (now == static_cast<int>(Update::Failed)) {
                     std::lock_guard<std::mutex> lk(m_mu);
@@ -12381,8 +12434,8 @@ void CardsActivity::onUpdate(float dt) {
     if (in.isDown(B::X)) askClose();
     if (in.isDown(B::Minus)) steam() ? openDots() : openNotifications(); // (SteamOS: - is the menu, as its hint says)
     if (in.isDown(B::Y)) openSearch();
-    if (in.isDown(B::L)) openDiscord();
-    if (in.isDown(B::R)) openQuick();
+    if (m_settings.buttonL && in.isDown(B::L)) openDiscord();
+    if (m_settings.buttonR && in.isDown(B::R)) openQuick();
     if (in.isDown(B::ZL)) switchPage(-1);
     if (in.isDown(B::ZR)) switchPage(1);
 }
@@ -12838,7 +12891,7 @@ bool CardsActivity::topHidden(int which) const {
 }
 
 float CardsActivity::topX(int which) const {
-    if (pebble()) return which == kTopMusic ? 1168.f : 1218.f;
+    if (pebble()) return classicBar() ? (which == kTopMusic ? 430.f : 478.f) : (which == kTopMusic ? 1168.f : 1218.f);
     if (steam()) // (drawTopBarSteam)
         return which == kTopMenu ? 36.f : which == kTopBell ? m_steamBellX : m_steamTopX[which];
     float x = kMenuX; // left: menu, Discord, sort
@@ -15065,15 +15118,52 @@ void CardsActivity::drawQuick(nxui::Renderer& r) {
     const float ring = 0.8f + 0.2f * std::sin(m_decoTime * 5.f);
     r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 0.30f * a));
     const nxui::Rect p = quickPanel((1.f - a) * 480.f);
-    frost(r, p, 30.f, nxui::Color(0.08f, 0.09f, 0.13f, 0.86f * a));
-    r.drawRoundedRectOutline(p, nxui::Color(1.f, 1.f, 1.f, 0.16f * a), 30.f, 1.5f);
-    r.drawGradientRect({p.x + 2.f, p.y + 2.f, p.width - 4.f, 70.f}, nxui::Color(1.f, 1.f, 1.f, 0.05f * a),
-                       nxui::Color(1.f, 1.f, 1.f, 0.f));
+    const bool aero = m_settings.quickTheme == 1; // Frutiger Aero, dark: glassy water and bubbles
+    // A glass bubble: its colour, light pooled at the foot, a shine on top, a bright rim.
+    auto bubble = [&](const nxui::Vec2& c, float rad, const nxui::Color& body, float strength) {
+        r.drawCircle(c, rad, body.withAlpha(body.a * strength), 36);
+        r.drawCircle({c.x, c.y + rad * 0.34f}, rad * 0.58f, nxui::Color(0.35f, 0.95f, 1.f, 0.16f * strength), 28);
+        r.drawRoundedRect({c.x - rad * 0.62f, c.y - rad * 0.86f, rad * 1.24f, rad * 0.66f},
+                          nxui::Color(1.f, 1.f, 1.f, 0.26f * strength), rad * 0.33f);
+        r.drawRoundedRectOutline({c.x - rad, c.y - rad, rad * 2.f, rad * 2.f}, nxui::Color(0.65f, 0.95f, 1.f, 0.55f * strength), rad, 1.5f);
+    };
+    const nxui::Color lit = aero ? nxui::Color(0.25f, 0.82f, 1.f, 1.f) : accent(1.f);
+    if (!aero) {
+        frost(r, p, 30.f, nxui::Color(0.08f, 0.09f, 0.13f, 0.86f * a));
+        r.drawRoundedRectOutline(p, nxui::Color(1.f, 1.f, 1.f, 0.16f * a), 30.f, 1.5f);
+        r.drawGradientRect({p.x + 2.f, p.y + 2.f, p.width - 4.f, 70.f}, nxui::Color(1.f, 1.f, 1.f, 0.05f * a),
+                           nxui::Color(1.f, 1.f, 1.f, 0.f));
+    } else {
+        frost(r, p, 38.f, nxui::Color(0.01f, 0.09f, 0.14f, 0.8f * a));
+        r.pushClipRect(p);
+        r.drawGradientRect({p.x + 3.f, p.y + p.height * 0.55f, p.width - 6.f, p.height * 0.45f - 24.f},
+                           nxui::Color(0.f, 0.6f, 0.8f, 0.f), nxui::Color(0.f, 0.62f, 0.66f, 0.2f * a));
+        for (int i = 0; i < 9; ++i) { // bubbles rising behind the glass
+            const float k = std::fmod(0.6180339f * static_cast<float>(i + 1), 1.f);
+            const float t = m_settings.motion ? m_decoTime : 0.f;
+            const float up = std::fmod(k * 1.7f + t * (0.012f + 0.01f * k), 1.f);
+            bubble({p.x + 24.f + k * (p.width - 48.f) + 6.f * std::sin(t * 0.7f + static_cast<float>(i)),
+                    p.y + p.height - up * p.height}, 8.f + 26.f * std::fmod(k * 3.1f, 1.f),
+                   nxui::Color(0.2f, 0.7f, 0.9f, 0.1f), 0.55f * a);
+        }
+        r.popClipRect();
+        r.drawRoundedRect({p.x + 12.f, p.y + 4.f, p.width - 24.f, 54.f}, nxui::Color(0.75f, 0.97f, 1.f, 0.11f * a), 27.f);
+        r.drawRoundedRectOutline(p, nxui::Color(0.45f, 0.9f, 1.f, 0.55f * a), 38.f, 2.f);
+    }
     const float x0 = p.x + kQuickPad, w = quickInnerW();
     const nxui::Color card(1.f, 1.f, 1.f, 0.06f * a), cardEdge(1.f, 1.f, 1.f, 0.10f * a);
     auto box = [&](const nxui::Rect& rect, bool focused) {
-        r.drawRoundedRect(rect, focused ? nxui::Color(1.f, 1.f, 1.f, 0.12f * a) : card, 18.f);
-        r.drawRoundedRectOutline(rect, focused ? accent(ring * a) : cardEdge, 18.f, focused ? 2.5f : 1.f);
+        if (!aero) {
+            r.drawRoundedRect(rect, focused ? nxui::Color(1.f, 1.f, 1.f, 0.12f * a) : card, 18.f);
+            r.drawRoundedRectOutline(rect, focused ? accent(ring * a) : cardEdge, 18.f, focused ? 2.5f : 1.f);
+            return;
+        }
+        const float round = std::min(28.f, rect.height * 0.5f);
+        r.drawRoundedRect(rect, nxui::Color(0.08f, 0.4f, 0.55f, (focused ? 0.52f : 0.24f) * a), round);
+        r.drawRoundedRect({rect.x + 8.f, rect.y + 2.f, rect.width - 16.f, std::min(rect.height * 0.4f, 30.f)},
+                          nxui::Color(0.8f, 0.98f, 1.f, (focused ? 0.2f : 0.11f) * a), std::min(rect.height * 0.2f, 15.f));
+        r.drawRoundedRectOutline(rect, focused ? nxui::Color(0.55f, 0.97f, 1.f, ring * a) : nxui::Color(0.5f, 0.85f, 1.f, 0.3f * a),
+                                 round, focused ? 2.5f : 1.f);
     };
     textMid(r, m_fLabel, "Quick Settings", x0 + 4.f, p.y + 32.f, kWhite.withAlpha(a));
     textMid(r, m_fPill, m_clock, p.x + p.width - kQuickPad - measured(m_fPill, m_clock).x, p.y + 32.f, kMuted.withAlpha(a));
@@ -15118,10 +15208,14 @@ void CardsActivity::drawQuick(nxui::Renderer& r) {
                      || (i == 4 && (spot ? m_sp.shuffle : m_settings.shuffle)) || (i == 5 && m_quickPlaylist);
         const bool focused = m_quickRow == kQPlayer && m_quickCol == i && !m_quickPlaylist;
         const float d = i == 1 ? 52.f : 44.f;
-        r.drawCircle(c, d * 0.5f, (i == 1 ? kWhite.withAlpha(0.92f * a) : on ? accent(0.35f * a) : nxui::Color(1.f, 1.f, 1.f, 0.08f * a)), 32);
+        if (aero)
+            bubble(c, d * 0.5f, i == 1 ? nxui::Color(0.1f, 0.72f, 0.95f, 0.95f) : on ? nxui::Color(0.15f, 0.8f, 0.75f, 0.75f)
+                                                                                 : nxui::Color(0.1f, 0.45f, 0.62f, 0.45f), a);
+        else
+            r.drawCircle(c, d * 0.5f, (i == 1 ? kWhite.withAlpha(0.92f * a) : on ? accent(0.35f * a) : nxui::Color(1.f, 1.f, 1.f, 0.08f * a)), 32);
         if (focused)
-            r.drawRoundedRectOutline({c.x - d * 0.5f - 4.f, c.y - d * 0.5f - 4.f, d + 8.f, d + 8.f}, accent(ring * a), d * 0.5f + 4.f, 2.5f);
-        icon(r, buttons[i], c.x, c.y, i == 1 ? 24.f : 22.f, i == 1 ? nxui::Color(0.f, 0.f, 0.f, a) : kWhite.withAlpha(a));
+            r.drawRoundedRectOutline({c.x - d * 0.5f - 4.f, c.y - d * 0.5f - 4.f, d + 8.f, d + 8.f}, lit.withAlpha(ring * a), d * 0.5f + 4.f, 2.5f);
+        icon(r, buttons[i], c.x, c.y, i == 1 ? 24.f : 22.f, i == 1 && !aero ? nxui::Color(0.f, 0.f, 0.f, a) : kWhite.withAlpha(a));
     }
     const float length = spot ? m_sp.durationMs / 1000.f : m_audio.duration();
     const float songAt = spot ? switubePos() : m_audio.position();
@@ -15130,7 +15224,7 @@ void CardsActivity::drawQuick(nxui::Renderer& r) {
         const float by = player.y + kQPlayerH - 18.f;
         const nxui::Rect bar{player.x + 62.f, by - 2.f, w - 124.f, 4.f};
         r.drawRoundedRect(bar, nxui::Color(1.f, 1.f, 1.f, 0.18f * a), 2.f);
-        r.drawRoundedRect({bar.x, bar.y, bar.width * done, bar.height}, accent(a), 2.f);
+        r.drawRoundedRect({bar.x, bar.y, bar.width * done, bar.height}, lit.withAlpha(a), 2.f);
         textMid(r, m_fBody, clockText(songAt), player.x + 16.f, by, kMuted.withAlpha(a), 0.85f);
         const std::string total = clockText(length);
         textMid(r, m_fBody, total, player.x + w - 16.f - measured(m_fBody, total).x * 0.85f, by, kMuted.withAlpha(a), 0.85f);
@@ -15153,8 +15247,9 @@ void CardsActivity::drawQuick(nxui::Renderer& r) {
         const nxui::Rect bar{row.x + 52.f, row.y + 36.f, row.width - 72.f, 6.f};
         const float f = sliders[i].value < 0 ? 0.f : static_cast<float>(sliders[i].value) / 100.f;
         r.drawRoundedRect(bar, nxui::Color(1.f, 1.f, 1.f, 0.18f * a), 3.f);
-        r.drawRoundedRect({bar.x, bar.y, std::max(6.f, bar.width * f), bar.height}, accent(a), 3.f);
-        r.drawCircle({bar.x + bar.width * f, bar.y + 3.f}, 8.f, kWhite.withAlpha(a), 20);
+        r.drawRoundedRect({bar.x, bar.y, std::max(6.f, bar.width * f), bar.height}, lit.withAlpha(a), 3.f);
+        if (aero) bubble({bar.x + bar.width * f, bar.y + 3.f}, 10.f, nxui::Color(0.3f, 0.82f, 1.f, 0.95f), a);
+        else r.drawCircle({bar.x + bar.width * f, bar.y + 3.f}, 8.f, kWhite.withAlpha(a), 20);
     }
 
     // Airplane Mode, Wi-Fi, Bluetooth: switches.
@@ -15169,8 +15264,14 @@ void CardsActivity::drawQuick(nxui::Renderer& r) {
         icon(r, switches[i].glyph, row.x + 26.f, cy, 24.f, kWhite.withAlpha(a));
         textMid(r, m_fPill, switches[i].name, row.x + 52.f, cy, kWhite.withAlpha(a), 0.92f);
         const nxui::Rect track{row.x + row.width - 18.f - 52.f, cy - 14.f, 52.f, 28.f};
-        r.drawRoundedRect(track, switches[i].on ? kGreen.withAlpha(a) : nxui::Color(1.f, 1.f, 1.f, 0.22f * a), 14.f);
-        r.drawCircle({track.x + (switches[i].on ? 38.f : 14.f), cy}, 11.f, kWhite.withAlpha(a), 24);
+        r.drawRoundedRect(track, switches[i].on ? (aero ? nxui::Color(0.1f, 0.75f, 0.72f, a) : kGreen.withAlpha(a))
+                                                : nxui::Color(1.f, 1.f, 1.f, 0.22f * a), 14.f);
+        if (aero) {
+            r.drawRoundedRectOutline(track, nxui::Color(0.65f, 0.95f, 1.f, 0.5f * a), 14.f, 1.f);
+            bubble({track.x + (switches[i].on ? 38.f : 14.f), cy}, 12.f, nxui::Color(0.85f, 0.97f, 1.f, 0.95f), a);
+        } else {
+            r.drawCircle({track.x + (switches[i].on ? 38.f : 14.f), cy}, 11.f, kWhite.withAlpha(a), 24);
+        }
     }
 
     // Power: Sleep, Restart, Power Off, Hekate.

@@ -1,4 +1,4 @@
-**Pebble** is a bubble-style HOME screen for modded Switch consoles (V1, V2 and Lite), built on [CardsNX](https://github.com/ad3333m/CardsNX) by ad3333m. Licensed GPL-3, as CardsNX is.
+**PebblesNX** (Pebble) is a bubble-style HOME screen for modded Switch consoles (V1, V2 and Lite), built on [CardsNX](https://github.com/ad3333m/CardsNX) by ad3333m. Licensed GPL-3, as CardsNX is.
 
 ### Install
 You need a Switch running Atmosphère.
@@ -19,8 +19,8 @@ If HOME looks different (you used CardsNX before), choose **Settings > Customisa
 | A | Open a game's start screen (A again: Start) |
 | + | Options |
 | X | Close the running software |
-| L | Discord |
-| R | Quick Settings |
+| L | Discord (can be turned off in Settings > Quick Tabs) |
+| R | Quick Settings (can be turned off too) |
 | ZL / ZR | Previous / next category |
 | Up / Down | Move, and scroll to the next screenful |
 | Up from the top row | Music and Settings |
@@ -29,19 +29,26 @@ If HOME looks different (you used CardsNX before), choose **Settings > Customisa
 ### Start screen and Recents Tab
 Opening a game shows its page first: your picture, a gear for the game's options, and **Start**. **+** also opens the options, **B** goes back.
 
-With the **Recents Tab** on, games you opened wait to the right of HOME, newest first, turning in depth as you scroll. A home icon and dots at the top show where you are. Move with Left / Right on either stick or the D-pad, or swipe. **Peel** a page away (drag its top-right corner, or press **Y**) to remove it. A running game asks before it closes.
+With the **Recents Tab** on, games you opened wait to the right of HOME, newest first, turning in depth as you scroll. A home icon and dots at the top show where you are. Move with Left / Right on either stick or the D-pad, or swipe. **Peel** a page away (drag its top-right corner, or press **Y**) to remove it. Peeling a running game closes it.
 
 - **Pictures**: gear > Pictures > **Start screen picture** (the peelable page) or **Start button picture**. Both come from SteamGridDB or your `my-pictures` folder.
 - **Start** shows the game's title picture (+ > Title picture) when it has one, unless you chose a Start button picture.
-- **Settings > Customisation > Recents indicator**: on HOME, dots at the bottom, an arrow at the right, or nothing.
-- **Settings > Customisation > Recents Tab** and **Start screen** turn each on or off.
+- **Settings > Pebble Settings > Recents indicator**: on HOME, dots at the bottom, an arrow at the right, or nothing.
+- **Settings > Pebble Settings > Recents Tab** and **Start screen** turn each on or off.
+
+### Pebble Settings
+With the Pebble style, **Settings > Pebble Settings** holds everything Pebble's: the status bar (**Pebble** or **Classic**), battery percentage, Recents Tab, the start screen, game art on the page, the start screen's black bar, the unlock animation and the lock screen's border.
+
+**Settings > Quick Tabs** turns L and R on or off and picks the Quick Settings theme (**Default** or **Aero**).
+
+Styles are now **Default** and **Pebble**.
 
 ### Wallpapers
 **Settings > Customisation > Background**: Pebble's moving wallpaper, or your own. Put files in `sdmc:/config/CardsNX/my-pictures` (also read: `config/CardsNX/backgrounds`, `switch/CardsNX/lockscreen`, `wallpapers`).
 - Still: JPG, PNG, WEBP, BMP
 - Live: GIF, up to 48 MB (shown at up to 640 px wide and 32 frames). MP4 and animated WEBP do not work.
 
-**Settings > Customisation > Moving background** turns the movement of Pebble's wallpaper off.
+**Settings > Pebble Settings > Moving wallpaper** turns the movement of Pebble's wallpaper off.
 
 ### Lock screen
 Your picture on a page in a dark frame, with the time and date and a lifted top-right corner. The page follows your finger, in any direction down or to the left, at your speed. Flick it or drag it far and it comes off; let go early or drag it back and it settles again. Any button also peels it. Then enter your password if you have one.
@@ -57,4 +64,4 @@ Your picture on a page in a dark frame, with the time and date and a lifted top-
 Pebble has its own sounds, built in. To replace one, put a WAV with its name in `switch/CardsNX/sounds/pebble/`: navigation, activation, confirm, launch_game, show_modal, hide_modal, tab_transition, toggle_on, toggle_off, peel, unlock. **Settings** still turns sounds off or changes their volume.
 
 ### Status bar
-**Settings > Customisation > Status bar** shows or hides the console's temperature (**Temperature in the bar**) and the SD card's free space (**Free space in the bar**).
+**Settings > Pebble Settings** shows or hides the console's temperature (**Temperature in the bar**) and the SD card's free space (**Free space in the bar**).

@@ -96,6 +96,13 @@ struct Settings {
     bool recentsTab = true;     // Pebble: start screens stay beside HOME until peeled away
     int recentsHint = 0;        // how HOME says they're there: 0 dots at the bottom, 1 an arrow at the right, 2 nothing
     std::vector<std::string> recents; // newest first: a .nro's path, or a title's id
+    bool startArt = true;       // Pebble: the start page shows the game's art (off: Pebble's own)
+    bool classicBar = false;    // Pebble: the Classic status bar
+    bool batteryPct = true;     // Pebble: the percentage beside the battery
+    bool startBarBlack = true;  // Pebble: the black bar behind the start page's status bar
+    bool buttonL = true;        // Quick Tabs: L opens Discord
+    bool buttonR = true;        // Quick Tabs: R opens Quick Settings
+    int quickTheme = 0;         // Quick Settings' look: 0 default, 1 Aero
     bool lockMusic = false;     // the menu's music keeps playing on the lock screen
     bool keepHomebrew = true;   // HOME leaves a homebrew app open to resume, as a game (off: HOME closes it)
     std::string hbPath, hbHost; // the homebrew app left open and the game it runs as (HOME only)
@@ -173,7 +180,7 @@ struct Settings {
                 }
             gridCard = j.value("gridCard", gridCard);
             lite = j.value("lite", lite);
-            gameStyle = std::clamp(j.value("gameStyle", gameStyle), 0, 4);
+            gameStyle = 0; // (game styles were removed)
             liteSaved = j.value("liteSaved", liteSaved);
             hide = j.value("hide", hide);
             fits.clear();
@@ -203,7 +210,7 @@ struct Settings {
             boxArt = j.value("boxArt", boxArt);
             accent = j.value("accent", accent);
             glass = j.value("glass", glass);
-            style = std::clamp(j.value("style", style), 0, 5); // (4: SteamOS)
+            style = j.value("style", style) == 5 ? 5 : 0; // (only Default and Pebble are left)
             layout = std::clamp(j.value("layout", layout), 0, 1);
             gameCardDisplay = std::clamp(j.value("gameCardDisplay", gameCardDisplay), 0, 3);
             gameCardIcons = std::clamp(j.value("gameCardIcons", gameCardIcons), 0, 2);
@@ -231,6 +238,13 @@ struct Settings {
             recents = j.value("recents", recents);
             recentsHint = std::clamp(j.value("recentsHint", recentsHint), 0, 2);
             lockMusic = j.value("lockMusic", lockMusic);
+            startArt = j.value("startArt", startArt);
+            classicBar = j.value("classicBar", classicBar);
+            batteryPct = j.value("batteryPct", batteryPct);
+            startBarBlack = j.value("startBarBlack", startBarBlack);
+            buttonL = j.value("buttonL", buttonL);
+            buttonR = j.value("buttonR", buttonR);
+            quickTheme = std::clamp(j.value("quickTheme", quickTheme), 0, 1);
             keepHomebrew = j.value("keepHomebrew", keepHomebrew);
             hbPath = j.value("hbPath", hbPath);
             hbHost = j.value("hbHost", hbHost);
@@ -276,6 +290,13 @@ struct Settings {
         j["gameStyle"] = gameStyle;
         j["liteSaved"] = liteSaved;
         j["hide"] = hide;
+        j["startArt"] = startArt;
+        j["classicBar"] = classicBar;
+        j["batteryPct"] = batteryPct;
+        j["startBarBlack"] = startBarBlack;
+        j["buttonL"] = buttonL;
+        j["buttonR"] = buttonR;
+        j["quickTheme"] = quickTheme;
         j["fits"] = nlohmann::json::object();
         for (const auto& [key, f] : fits) j["fits"][key] = {f.zoom, f.x, f.y};
         j["folders"] = nlohmann::json::array();

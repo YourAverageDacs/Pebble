@@ -733,6 +733,11 @@ private:
     void drawPebbleTitle(nxui::Renderer& r, float a);
     std::array<int, 2> pebbleTabs() const;
     void drawPebbleTop(nxui::Renderer& r, float a);
+    bool classicBar() const { return pebble() && m_settings.classicBar; }
+    void drawClassicBar(nxui::Renderer& r, float a, bool home, int count, int at);
+    void drawClassicBattery(nxui::Renderer& r, const nxui::Rect& b, float a);
+    void preloadStartArt();
+    bool m_sheetRebuild = false;                 // Style changed: the tabs are made again
     void pebbleNavigate(int move, bool up, bool down, bool a, bool b);
     bool pebbleTouch(float x, float y);
     void pebbleDrag(float dy, bool released);
