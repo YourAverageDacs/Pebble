@@ -312,6 +312,7 @@ void Renderer::beginFrame() {
     m_curShader  = ShaderProgram::Basic;
     m_shapeRadius = 0.f;
     m_shapeThickness = 0.f;
+    m_warp = false;
     m_gpu.resetFsUboRing(slot);
     m_clipStack.clear();
     m_reusableOffscreenCaptureValid = false;
@@ -692,6 +693,11 @@ void Renderer::addVertex(float x, float y, float u, float v, const Color& c) {
     vtx.hx = m_shapeHalf.x; vtx.hy = m_shapeHalf.y;
     vtx.rad = m_shapeRadius; vtx.thick = m_shapeThickness;
     vtx.r = c.r; vtx.g = c.g; vtx.b = c.b; vtx.a = c.a;
+    if (m_warp) { // (the shape's own mask is in its local coordinates: it goes along)
+        const float dx = x - m_warpCentre.x;
+        vtx.x = m_warpCentre.x + dx * m_warpScale + m_warpShift.x;
+        vtx.y = m_warpCentre.y + (y - m_warpCentre.y) * m_warpScale * (1.f + m_warpTilt * dx / 640.f) + m_warpShift.y;
+    }
 }
 
 void Renderer::addQuad(float x0, float y0, float x1, float y1,

@@ -57,6 +57,7 @@ struct PebblePeel {
     bool grabbed = false;                    // the finger took it by the corner
     nxui::Vec2 pull{-128.f, 104.f}, vel{0.f, 0.f}; // corner to tip, and how it moves
     nxui::Vec2 grab{0.f, 0.f}, finger{0.f, 0.f};
+    nxui::Vec2 rest{-128.f, 104.f};          // where the tip lies untouched
     float fling = 0.f;                       // on its way off: how fast
 };
 
@@ -716,6 +717,17 @@ private:
     void pebbleReveal(int slot, nxui::Rect& card, float& alpha) const;
     bool pebbleRect(int index, nxui::Rect& card, float& chosen, float* fade = nullptr);
     void drawPebbles(nxui::Renderer& r);
+    // 3D pebbles: a picture wrapped on a ball under one glass shine, with a cursor ring.
+    std::unique_ptr<nxui::Texture> m_orbGloss, m_orbShadow, m_orbRing;
+    void makeOrbTextures();
+    void drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& mid, float rx, float ry, const nxui::Vec2& tilt,
+                 float light, float a);
+    float m_scrollFrom = 0.f, m_scrollAt = -10.f; // the screenfuls' spring
+    nxui::Vec2 m_ringAt{0.f, 0.f};
+    float m_openAt = -10.f;                      // a start screen is opening (the pebble flips to it)
+    nxui::Rect m_openFrom{};
+    float m_dragFrom = 0.f;                      // a finger drags the start screens
+    bool m_sideDrag = false;
     void drawPebbleTitle(nxui::Renderer& r, float a);
     std::array<int, 2> pebbleTabs() const;
     void drawPebbleTop(nxui::Renderer& r, float a);
@@ -756,6 +768,7 @@ private:
     void drawStartScreens(nxui::Renderer& r);
     void drawStartPage(nxui::Renderer& r, const Game& g, float x0, const PebblePeel& peel);
     void drawRecentDots(nxui::Renderer& r, float cy, int count, int at, float a);
+    void drawRecentHint(nxui::Renderer& r, float a);
     const nxui::Texture* startPicture(std::uint64_t id);
     void drawPebbleLaunch(nxui::Renderer& r);
     int m_screen = 0, m_chosen = -1, m_chosenPage = -1; // the screenful shown; the game just chosen

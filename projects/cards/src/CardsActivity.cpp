@@ -1208,7 +1208,7 @@ void CardsActivity::pictureArrived() {
 // a game, a picture fading in, a notice, the lock screen coming or going...
 bool CardsActivity::wantsFullRate() const {
     if (m_leaving || m_returnTex || m_moving || m_dragging || m_musicVolDrag) return true;
-    if (animating() || pebbleLive() || pebbleMoving() || startShown()) return true; // a live wallpaper, or bubbles on the move
+    if (animating() || pebbleLive() || pebbleMoving() || startShown() || (pebble() && m_settings.motion && !m_locked)) return true; // a live wallpaper, or bubbles on the move
     if (m_wakeStart && m_wakePresentedFrames < 3) return true; // (LockFramePresented counts real frames)
     for (float v : {m_intro, m_pageIn, m_detailIn, m_sheen, m_menuIn, m_taskIn, m_logIn, m_pressT, m_bgFade,
                     m_sheetIn, m_sheetRowsIn, m_quickIn, m_powerIn, m_dotsIn, m_optIn, m_pickIn, m_musicIn,
@@ -1581,7 +1581,7 @@ void CardsActivity::worker(int index) {
                 // box cover to 300, and stretching it was the blur); an icon a wash of its colours;
                 // cards as drawn.
                 const int maxW = job.what == kLaunch ? 1280
-                               : job.what == kIcon ? static_cast<int>(160.f * m_pictureScale)
+                               : job.what == kIcon ? (m_smallCards.load() ? 384 : static_cast<int>(160.f * m_pictureScale)) // (Pebble: its Start button's)
                                : job.what == kCard ? cardW // drawn ~250 wide
                                : done.kind == ArtKind::Icon ? 32
                                                             : 1280;
@@ -2069,6 +2069,8 @@ void CardsActivity::goToPage(int page, int dir) {
     // Pebble: the next page rises from below, the one before comes down from above.
     m_screen = games().empty() ? 0 : sel() / kPebbleScreen;
     m_screenPos = static_cast<float>(m_screen) - (m_settings.motion ? static_cast<float>(m_pageDir) : 0.f);
+    m_scrollFrom = m_screenPos;
+    m_scrollAt = m_time;
     m_pebblePageAt = m_time;
     m_detailIn = m_pageIn;
     m_scroll = static_cast<float>(sel());
@@ -2590,7 +2592,7 @@ void CardsActivity::leave(int index, float seconds, std::function<void()> then) 
     if (!m_settings.musicInGames && m_sp.playing) m_switube.command(Switube::Cmd::Pause);
 #endif
     m_leaveT = m_settings.motion ? 0.f : 0.98f;
-    m_leaveFor = seconds * kLaunchPace[launchStyle()];
+    m_leaveFor = seconds * kLaunchPace[launchStyle()] * (pebble() ? 0.5f : 1.f);
     m_leaveIndex = -1;
     m_leaveId = 0;
     float t = 0.f;
@@ -4231,6 +4233,7 @@ bool CardsActivity::updateLock(float dt) {
             m_locked = false;
             m_unlockT = -1.f;
             if (pebble() && m_settings.motion) m_revealAt = m_time; // HOME's parts appear
+            if (pebble()) m_audio.play("unlock");
         }
         return true;
     }
@@ -8758,6 +8761,11 @@ void CardsActivity::buildSettings() {
     look.rows.push_back(toggle("Recents Tab", [this]() { return m_settings.recentsTab; },
         [this, save]() { m_settings.recentsTab = !m_settings.recentsTab; m_startAt = 0; m_startPos = 0.f; save(); },
         "Pebble: opened games wait to the right of HOME until peeled away"));
+    look.rows.push_back(choice("Recents indicator", [this]() {
+            static const char* const kNames[] = {"Dots at the bottom", "Arrow on the right", "Hidden"};
+            return std::string(kNames[std::clamp(m_settings.recentsHint, 0, 2)]);
+        }, [this, save](int d) { m_settings.recentsHint = (m_settings.recentsHint + d + 3) % 3; save(); },
+        "Pebble: how HOME shows there are recent games"));
     look.rows.push_back(toggle("Start screen", [this]() { return m_settings.startScreen; },
         [this, save]() { m_settings.startScreen = !m_settings.startScreen; save(); },
         "Pebble: a page with a Start button before a game opens"));
@@ -8839,9 +8847,9 @@ void CardsActivity::buildSettings() {
     lockPicture.detail = "One of yours or a screenshot: the page you peel away, with the clock on it";
     lockTab.rows.push_back(std::move(lockPicture));
     lockTab.rows.push_back(choice("Unlock animation", [this]() {
-            static const char* const kNames[] = {"Bubble pop", "Rain drop", "Float up", "Burst", "Flip"};
-            return std::string(kNames[std::clamp(m_settings.unlockAnim, 0, 4)]);
-        }, [this, save](int d) { m_settings.unlockAnim = (m_settings.unlockAnim + d + 5) % 5; save(); },
+            static const char* const kNames[] = {"Bubble pop", "Rain drop", "Float up", "Burst", "Flip", "Classic"};
+            return std::string(kNames[std::clamp(m_settings.unlockAnim, 0, 5)]);
+        }, [this, save](int d) { m_settings.unlockAnim = (m_settings.unlockAnim + d + 6) % 6; save(); },
         "Pebble: how HOME appears once the lock screen opens"));
     lockTab.rows.push_back(choice("Border", [this]() {
             static const char* const kNames[] = {"Dark", "Blend with picture", "Stretch picture"};
@@ -11522,6 +11530,7 @@ void CardsActivity::onUpdate(float dt) {
         m_hotSaid = false;
     }
     perfMark("pictures");
+    m_audio.setPebble(pebble());
     m_audio.update();
     perfMark("music");
     const bool motion = m_settings.motion;
@@ -12408,7 +12417,14 @@ void CardsActivity::draw(nxui::Renderer& r) {
     drawStep("draw: the background");
     drawBackground(r);
     drawStep("draw: the cards");
-    drawCards(r);
+    // Pebble: HOME is the first of the start screens; it turns away to the left.
+    const float turned = startShown() ? (m_time - m_openAt < kOpenFor ? clamp01((m_time - m_openAt) / (kOpenFor * 0.7f))
+                                                                      : clamp01(m_startPos))
+                                      : 0.f;
+    const bool homeGone = turned >= 0.999f;
+    if (turned > 0.f) r.setWarp({640.f, 394.f}, 1.f - 0.1f * turned, {-kPageStep * easeInOut(turned), 0.f}, -0.13f * turned);
+    if (!homeGone) drawCards(r);
+    r.clearWarp();
     drawStep("draw: the glass");
     // One blurred copy of the frame for every glass shape on top of it, made
     // again when what's behind changed: at once while things move, every 6th
@@ -12423,7 +12439,11 @@ void CardsActivity::draw(nxui::Renderer& r) {
     m_frosted = !g_safeStart && r.gpu().offscreenReady() && !m_gpuSlow && m_time > 1.5f;
     static const bool firstDraw = (startStep("first frame being drawn"), true);
     (void)firstDraw;
-    if (startShown()) m_frosted = false; // (the glass would show HOME through the start screen)
+    // Pebble's HOME has no frosted glass of its own: no copy and blur of the frame
+    // every frame while things move, unless a panel is up.
+    if (startShown() || (pebble() && m_menu.empty() && !m_optOpen && !m_pickOpen && !m_sheetOpen && !m_quickOpen && !m_powerOpen
+                         && !m_dotsOpen && !m_musicOpen && !m_notifOpen && !m_trophyOpen && !m_profileOpen))
+        m_frosted = false;
     if (m_frosted) {
         static const bool firstGlass = (startStep("first frosted frame"), true);
         (void)firstGlass;
@@ -12443,11 +12463,12 @@ void CardsActivity::draw(nxui::Renderer& r) {
     // Launching: the bar and the panel go first.
     const int leaveStyle = launchStyle();
     const float ui = m_leaving && leaveStyle != kNoAnimation && leaveStyle != kFade ? 1.f - easeOut(m_leaveT / 0.3f) : 1.f;
-    drawTopBar(r, easeOut(m_intro * 2.2f) * ui);
+    if (!homeGone) drawTopBar(r, easeOut(m_intro * 2.2f) * ui * (1.f - turned));
     drawGameCard(r, easeOut(m_intro * 2.2f) * ui);
     drawStep("draw: the panel");
-    if (pebble()) drawPebbleTitle(r, easeOut((m_intro - 0.25f) * 2.f) * ui);
-    else drawPanel(r, easeOut((m_intro - 0.25f) * 2.f) * ui);
+    if (pebble()) {
+        if (!homeGone) drawPebbleTitle(r, easeOut((m_intro - 0.25f) * 2.f) * ui * clamp01(1.f - 2.f * turned));
+    } else drawPanel(r, easeOut((m_intro - 0.25f) * 2.f) * ui);
     if (m3()) drawRailM3(r, easeOut(m_intro * 2.2f) * ui);
     drawStep("draw: the messages");
     if (m_moving) { // what Move does

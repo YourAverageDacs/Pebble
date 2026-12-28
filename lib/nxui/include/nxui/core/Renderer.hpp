@@ -154,6 +154,18 @@ public:
     // Push custom FS uniforms (flushes current batch)
     void pushFsUniforms(const FsUniforms& fs);
 
+    // Everything drawn until clearWarp is scaled about `centre` and moved by `shift`;
+    // tilt makes its right side taller (or, below zero, its left), like a page turned
+    // in depth. Straight lines stay straight.
+    void setWarp(const Vec2& centre, float scale, const Vec2& shift, float tilt = 0.f) {
+        m_warp = true;
+        m_warpCentre = centre;
+        m_warpScale = scale;
+        m_warpShift = shift;
+        m_warpTilt = tilt;
+    }
+    void clearWarp() { m_warp = false; }
+
     // Scissor/clip stack
     void pushClipRect(const Rect& r);
     void popClipRect();
@@ -197,6 +209,9 @@ public:
 
 private:
     // Emit geometry helpers
+    bool  m_warp = false;
+    Vec2  m_warpCentre {0.f, 0.f}, m_warpShift {0.f, 0.f};
+    float m_warpScale = 1.f, m_warpTilt = 0.f;
     Vec2  m_shapeCentre {0.f, 0.f};
     Vec2  m_shapeHalf {0.f, 0.f};
     float m_shapeRadius = 0.f;

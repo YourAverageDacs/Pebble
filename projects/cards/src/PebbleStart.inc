@@ -4,12 +4,12 @@
 // away. Included from PebbleHome.inc, after PebbleLock.inc.
 
 namespace {
-const nxui::Rect kStartPage{74.f, 80.f, 1132.f, 620.f};
-constexpr float kStartRadius = 22.f;
-const nxui::Rect kStartGear{606.f, 94.f, 68.f, 64.f};
-const nxui::Rect kStartCard{446.f, 230.f, 388.f, 236.f};
-const nxui::Rect kStartArt{569.f, 246.f, 142.f, 142.f};
-const nxui::Rect kStartButton{545.f, 402.f, 190.f, 48.f};
+const nxui::Rect kStartPage{74.f, 54.f, 1132.f, 654.f};
+constexpr float kStartRadius = 10.f;
+const nxui::Vec2 kStartRest{-94.f, 80.f};
+const nxui::Rect kStartGear{606.f, 54.f, 68.f, 62.f};
+const nxui::Rect kStartCard{448.f, 242.f, 384.f, 226.f};
+const nxui::Rect kStartButton{545.f, 418.f, 190.f, 38.f};
 constexpr size_t kRecentsKept = 10;
 constexpr float kDotStep = 26.f;
 }
@@ -98,11 +98,13 @@ void CardsActivity::goStart(int to) {
         m_homeId = g ? g->id : 0;
     }
     m_startAt = to;
-    peelReset(m_startPeel, kStartPage, false);
+    peelReset(m_startPeel, kStartPage, false, kStartRest);
     m_startAsk = m_startClose = false;
     if (!m_settings.motion) m_startPos = static_cast<float>(to);
     if (to) startFocus();
     else startHomeAgain();
+    m_openAt = -10.f;
+    m_sideDrag = false;
     wantArt();
     m_audio.play("tab_transition");
 }
@@ -115,7 +117,7 @@ void CardsActivity::startForget(const std::string& key) {
     m_settings.save();
     const int count = static_cast<int>(startList().size()), was = m_startAt;
     m_startAt = std::min(was, count);
-    peelReset(m_startPeel, kStartPage, false);
+    peelReset(m_startPeel, kStartPage, false, kStartRest);
     if (!m_startAt) {
         m_startPos = 0.f;
         startHomeAgain();
@@ -153,6 +155,17 @@ void CardsActivity::startPeeled() {
 
 // Every frame: the glide, and the corner.
 void CardsActivity::updateStartScreens(float dt) {
+    if (m_settings.recentsTab || m_startAt > 0) { // the title pictures of the screens nearby, ready
+        const std::vector<std::string> near = startList();
+        for (int i = std::max(1, m_startAt - 1); i <= std::min(static_cast<int>(near.size()), m_startAt + 1); ++i) {
+            int page = 0, index = 0;
+            if (!startFind(near[(size_t)i - 1], page, index)) continue;
+            const Game& g = pageGames(page)[(size_t)index];
+            Art& a = m_art[g.id];
+            a.lastAccess = ++m_artAccess;
+            if (!a.iconAsked && m_time >= a.retryAt && (!a.icon || (a.iconAgain && m_titleArt))) wantPanelIcon(g);
+        }
+    }
     if (m_startAt <= 0 && m_startPos <= 0.001f) {
         m_startPos = 0.f;
         return;
@@ -165,13 +178,13 @@ void CardsActivity::updateStartScreens(float dt) {
     const int count = static_cast<int>(startList().size());
     if (m_startAt > count) { // (deleted or hidden from its options)
         m_startAt = count;
-        peelReset(m_startPeel, kStartPage, false);
+        peelReset(m_startPeel, kStartPage, false, kStartRest);
         if (!m_startAt) startHomeAgain();
     }
     const float target = static_cast<float>(m_startAt);
     if (!m_settings.motion) m_startPos = target;
-    else m_startPos += (target - m_startPos) * std::min(1.f, dt * 11.f);
-    if (std::abs(target - m_startPos) < 0.001f) m_startPos = target;
+    else if (!m_sideDrag) m_startPos += (target - m_startPos) * (1.f - std::exp(-15.f * dt));
+    if (!m_sideDrag && std::abs(target - m_startPos) < 0.001f) m_startPos = target;
     if (!m_startAt) return;
     if (!m_leaving && !m_locked) startFocus();
     peelSettle(m_startPeel, kStartPage, dt, m_settings.motion);
@@ -198,16 +211,24 @@ void CardsActivity::updateStartInput(float dt) {
     const bool atCorner = in.touchDown() && in.touchY() >= kStartPage.y
                           && std::hypot(in.touchX() - tipX, in.touchY() - tipY) < 230.f
                           && !kStartGear.contains(in.touchX(), in.touchY()) && !kStartCard.contains(in.touchX(), in.touchY());
-    if (peelFinger(m_startPeel, kStartPage, in, dt, atCorner)) m_audio.play("activation");
+    if (peelFinger(m_startPeel, kStartPage, in, dt, atCorner)) m_audio.play("peel");
+    // Anywhere else, the screens follow the finger sideways.
+    if (in.isTouching() && !m_startPeel.drag && !m_startPeel.open) {
+        const float dx = in.touchDeltaX();
+        if (!m_sideDrag && std::abs(dx) > 18.f && std::abs(dx) > std::abs(in.touchDeltaY())) m_sideDrag = true;
+        if (m_sideDrag)
+            m_startPos = std::clamp(static_cast<float>(m_startAt) - dx / kPageStep, 0.f, static_cast<float>(count) + 0.15f);
+    }
     if (in.touchUp() && !m_startPeel.drag && !m_startPeel.open) {
         const float x = in.touchX(), y = in.touchY(), dx = in.touchDeltaX(), dy = in.touchDeltaY();
-        if (std::abs(dx) > 120.f && std::abs(dx) > 1.5f * std::abs(dy)) {
-            goStart(m_startAt + (dx < 0.f ? 1 : -1));
+        if (m_sideDrag) {
+            m_sideDrag = false;
+            if (std::abs(dx) > 90.f) goStart(m_startAt + (dx < 0.f ? 1 : -1));
             return;
         }
         if (std::abs(dx) < 24.f && std::abs(dy) < 24.f) {
             const float first = 640.f - kDotStep * static_cast<float>(count) * 0.5f; // the home icon
-            if (y < 70.f) {
+            if (y < 50.f) {
                 if (x > first - 24.f && x < first + kDotStep * (count + 0.5f))
                     goStart(static_cast<int>(std::lround((x - first) / kDotStep)));
             } else if (x < kStartPage.x + 8.f) {
@@ -222,6 +243,7 @@ void CardsActivity::updateStartInput(float dt) {
             return;
         }
     }
+    if (!in.isTouching()) m_sideDrag = false;
     if (in.isDown(B::DLeft) || in.isDown(B::LStickL) || in.isDown(B::RStickL)) {
         goStart(m_startAt - 1);
     } else if (in.isDown(B::DRight) || in.isDown(B::LStickR) || in.isDown(B::RStickR)) {
@@ -256,8 +278,17 @@ void CardsActivity::pebblePress() {
         play();
         return;
     }
+    // The pebble flips over into its screen.
+    nxui::Rect from{};
+    float chosen = 0.f;
+    const bool seen = pebbleRect(sel(), from, chosen);
     m_startAt = 0; // (from HOME, or HOME again on its way back)
     goStart(1);
+    m_startPos = 1.f;
+    if (seen && m_settings.motion) {
+        m_openFrom = from;
+        m_openAt = m_time;
+    }
 }
 
 // Start: it's the newest again, then it opens.
@@ -383,6 +414,19 @@ const nxui::Texture* CardsActivity::startPicture(std::uint64_t id) {
 
 // ---------------------------------------------------------------- drawing
 
+// HOME's sign that there are recent games: dots along the bottom, or an arrow at the right.
+void CardsActivity::drawRecentHint(nxui::Renderer& r, float a) {
+    const int count = m_settings.recentsTab ? static_cast<int>(startList().size()) : 0;
+    if (!count || a <= 0.001f) return;
+    if (m_settings.recentsHint == 0) drawRecentDots(r, 692.f, count, 0, a);
+    if (m_settings.recentsHint != 1) return;
+    const float bob = m_settings.motion ? 4.f * std::sin(m_decoTime * 3.f) : 0.f;
+    const float x = 1234.f + bob, y = 394.f;
+    r.drawTriangle({x + 4.f, y - 26.f + 4.f}, {x + 30.f, y + 4.f}, {x + 4.f, y + 26.f + 4.f}, nxui::Color(0.f, 0.05f, 0.15f, 0.3f * a));
+    r.drawTriangle({x, y - 26.f}, {x + 26.f, y}, {x, y}, nxui::Color(1.f, 1.f, 1.f, 0.95f * a));
+    r.drawTriangle({x, y}, {x + 26.f, y}, {x, y + 26.f}, nxui::Color(0.72f, 0.82f, 0.92f, 0.95f * a));
+}
+
 // The home icon and a dot for each start screen, the one you're on a white bubble.
 void CardsActivity::drawRecentDots(nxui::Renderer& r, float cy, int count, int at, float a) {
     if (count <= 0 || a <= 0.001f) return;
@@ -402,100 +446,190 @@ void CardsActivity::drawRecentDots(nxui::Renderer& r, float cy, int count, int a
 void CardsActivity::drawStartPage(nxui::Renderer& r, const Game& g, float x0, const PebblePeel& peel) {
     const auto art = m_art.find(g.id);
     const Art* have = art != m_art.end() ? &art->second : nullptr;
-    const nxui::Texture* back = have && have->bg && have->bg->valid() ? have->bg.get() : nullptr;
+    // A game's wide picture fills the page; an app's small icon washed over it looked empty.
+    const bool wide = have && have->bg && have->bg->valid() && have->bg->width() >= 320;
+    const nxui::Texture* back = wide ? have->bg.get() : nullptr;
     const auto fitted = fitOf(g.id, true);
     nxui::Rect rect = kStartPage;
     rect.x += x0;
     const float q = clamp01(peel.q);
-    const float breathe = m_settings.motion && !peel.drag ? std::sin(m_decoTime * 2.f) * 6.f * (1.f - clamp01(q * 8.f)) : 0.f;
-    if (q < 0.7f) r.drawRoundedRect({rect.x, rect.y + 8.f, rect.width, rect.height},
-                                    nxui::Color(0.f, 0.05f, 0.12f, 0.3f * (1.f - q / 0.7f)), kStartRadius);
-    drawPeeled(r, {rect, kStartRadius, back, fitted.zoom, fitted.x, fitted.y}, peel, breathe, [&]() {
+    const float breathe = m_settings.motion && !peel.drag ? std::sin(m_decoTime * 2.f) * 5.f * (1.f - clamp01(q * 8.f)) : 0.f;
+    nxui::Color seed = have && have->seed.a > 0.f ? have->seed : nxui::Color(0.1f, 0.4f, 0.75f, 1.f);
+    if (q < 0.7f) r.drawRoundedRect({rect.x, rect.y + 9.f, rect.width, rect.height},
+                                    nxui::Color(0.f, 0.05f, 0.12f, 0.32f * (1.f - q / 0.7f)), kStartRadius);
+    PeelFace face{rect, kStartRadius, back, fitted.zoom, fitted.x, fitted.y};
+    face.tone = nxui::Color(seed.r * 0.72f + 0.04f, seed.g * 0.72f + 0.06f, seed.b * 0.72f + 0.12f, 1.f);
+    face.paper = nxui::Color(0.45f + 0.45f * seed.r, 0.48f + 0.45f * seed.g, 0.55f + 0.45f * seed.b, 1.f);
+    drawPeeled(r, face, peel, breathe, [&]() {
         const float a = 1.f - smoothstep(0.03f, 0.22f, q); // printed on the page: gone as it lifts
         if (a <= 0.01f) return;
         auto at = [&](nxui::Rect b) {
             b.x += x0;
             return b;
         };
-        // The one button on top: the game's options.
+        if (!back) { // soft waves of light, and drifting specks
+            const float t = m_settings.motion ? m_decoTime : 0.f;
+            for (int wave = 0; wave < 3; ++wave) {
+                const float base = 480.f + 62.f * static_cast<float>(wave);
+                auto height = [&](int i) {
+                    return base + 34.f * std::sin(i * 0.33f + t * (0.55f + 0.2f * wave) + wave * 2.1f);
+                };
+                constexpr int kParts = 24;
+                const float step = (kStartPage.width - 2.f) / kParts, left = rect.x + 1.f, floor = rect.y + rect.height - 2.f;
+                for (int i = 0; i < kParts; ++i) {
+                    const nxui::Color crest(0.8f, 0.95f, 1.f, (0.2f - 0.04f * wave) * a), foot(0.8f, 0.95f, 1.f, 0.f);
+                    const nxui::Vec2 p0{left + step * i, height(i)}, p1{left + step * (i + 1), height(i + 1)};
+                    const nxui::Vec2 none[3] = {{0.f, 0.f}, {0.f, 0.f}, {0.f, 0.f}};
+                    const nxui::Vec2 one[3] = {p0, p1, {p1.x, std::min(floor, p1.y + 90.f)}};
+                    const nxui::Vec2 two[3] = {p0, {p1.x, std::min(floor, p1.y + 90.f)}, {p0.x, std::min(floor, p0.y + 90.f)}};
+                    const nxui::Color c1[3] = {crest, crest, foot}, c2[3] = {crest, foot, foot};
+                    r.drawTriangleEx(nullptr, one, none, c1);
+                    r.drawTriangleEx(nullptr, two, none, c2);
+                }
+            }
+            for (int i = 0; i < 18; ++i) {
+                const float sx = pebbleSeed(i, 1.3f), sy = pebbleSeed(i, 2.7f);
+                r.drawCircle({rect.x + 40.f + sx * 1040.f + 8.f * std::sin(t * 0.7f + i), 440.f + sy * 230.f},
+                             2.f + 3.f * pebbleSeed(i, 4.1f), nxui::Color(1.f, 1.f, 1.f, 0.18f * a), 10);
+            }
+        }
+        // The game's name, top left, on a shade that keeps it readable.
+        r.drawGradientRect({rect.x + 2.f, rect.y + 2.f, 700.f, 70.f}, nxui::Color(0.f, 0.f, 0.f, 0.32f * a),
+                           nxui::Color(0.f, 0.f, 0.f, 0.f));
+        const std::string name = fit(m_fTitle, g.name, 470.f);
+        textMid(r, m_fTitle, name, rect.x + 23.f, rect.y + 32.f, nxui::Color(0.f, 0.f, 0.f, 0.55f * a));
+        textMid(r, m_fTitle, name, rect.x + 22.f, rect.y + 30.f, nxui::Color(0.93f, 0.96f, 1.f, a));
+
+        // The one button on top: the game's options, hanging from the page's edge.
         const nxui::Rect gear = at(kStartGear);
-        r.drawRoundedRect({gear.x, gear.y + 5.f, gear.width, gear.height}, nxui::Color(0.f, 0.05f, 0.1f, 0.3f * a), 12.f);
-        r.drawRoundedRect(gear, nxui::Color(0.95f, 0.97f, 0.99f, a), 12.f);
-        r.drawRoundedRect({gear.x + 4.f, gear.y + 3.f, gear.width - 8.f, gear.height * 0.42f}, nxui::Color(1.f, 1.f, 1.f, 0.8f * a), 9.f);
-        r.drawRoundedRectOutline(gear, nxui::Color(0.55f, 0.66f, 0.76f, 0.8f * a), 12.f, 1.5f);
-        icon(r, "gear", gear.x + gear.width * 0.5f, gear.y + gear.height * 0.5f, 38.f, nxui::Color(0.05f, 0.45f, 0.82f, a));
+        r.drawRoundedRect({gear.x + 2.f, gear.y + 6.f, gear.width, gear.height}, nxui::Color(0.f, 0.05f, 0.1f, 0.3f * a), 10.f);
+        r.drawRoundedRect(gear, nxui::Color(0.93f, 0.95f, 0.98f, a), 10.f);
+        r.drawRect({gear.x, gear.y, gear.width, 12.f}, nxui::Color(0.98f, 0.99f, 1.f, a));
+        r.drawRect({gear.x + 2.f, gear.y + gear.height * 0.56f, gear.width - 4.f, gear.height * 0.34f},
+                   nxui::Color(0.6f, 0.68f, 0.78f, 0.22f * a));
+        icon(r, "gear", gear.x + gear.width * 0.5f, gear.y + gear.height * 0.5f, 40.f, nxui::Color(0.05f, 0.45f, 0.85f, a));
 
+        // Start: a silver frame round the picture, lit blue.
         const nxui::Rect card = at(kStartCard);
-        r.drawRoundedRect({card.x, card.y + 7.f, card.width, card.height}, nxui::Color(0.f, 0.03f, 0.08f, 0.34f * a), 20.f);
-        r.drawRoundedRect({card.x - 5.f, card.y - 5.f, card.width + 10.f, card.height + 10.f},
-                          nxui::Color(0.86f, 0.9f, 0.94f, a), 24.f);
-        r.drawRoundedRect(card, nxui::Color(0.12f, 0.14f, 0.17f, a), 20.f);
-
-        const nxui::Rect face = at(kStartArt);
+        const float pulse = m_settings.motion ? 0.5f + 0.5f * std::sin(m_decoTime * 3.4f) : 0.5f;
+        r.drawRoundedRect({card.x, card.y + 9.f, card.width, card.height}, nxui::Color(0.f, 0.03f, 0.1f, 0.4f * a), 16.f);
+        r.drawRoundedRect(card, nxui::Color(0.83f, 0.86f, 0.9f, a), 16.f);
+        r.drawRoundedRect({card.x + 2.f, card.y + 1.f, card.width - 4.f, card.height * 0.45f}, nxui::Color(1.f, 1.f, 1.f, 0.55f * a), 14.f);
+        const nxui::Rect inner{card.x + 8.f, card.y + 8.f, card.width - 16.f, card.height - 16.f};
+        r.drawRoundedRect(inner, nxui::Color(0.08f, 0.16f, 0.24f, a), 9.f);
         const nxui::Texture* tex = startPicture(g.id);
-        float trim = 0.f;
-        if (!tex && have && have->card && have->card->valid()) {
-            tex = have->card.get();
-            trim = have->kind == ArtKind::Box ? 0.125f : 0.f;
+        // The game's title picture (+ > Title picture), whole, rather than its pebble's photo.
+        const nxui::Texture* title = !tex && have && have->iconKind == ArtKind::Title && have->icon && have->icon->valid()
+                                         ? have->icon.get() : nullptr;
+        if (title) {
+            if (wide) drawCover(r, have->bg.get(), inner, 9.f, nxui::Color(0.5f, 0.56f, 0.66f, a), 0.f, 0.f);
+            else r.drawRoundedRect(inner, nxui::Color(seed.r * 0.55f, seed.g * 0.55f, seed.b * 0.55f + 0.08f, a), 9.f);
+            const float roomW = inner.width - 36.f, roomH = 150.f;
+            const float s = std::min(roomW / title->width(), roomH / title->height());
+            const float tw = title->width() * s, th = title->height() * s;
+            const nxui::Rect box{inner.x + (inner.width - tw) * 0.5f, inner.y + 8.f + (roomH - th) * 0.5f, tw, th};
+            r.drawTexture(title, {box.x + 2.f, box.y + 4.f, box.width, box.height}, nxui::Color(0.f, 0.f, 0.f, 0.45f * a));
+            r.drawTexture(title, box, kWhite.withAlpha(a));
         }
-        if (!tex) {
-            const auto th = m_thumbs.find(g.id);
-            if (th != m_thumbs.end() && th->second.tex && th->second.tex->valid()) tex = th->second.tex.get();
+        if (!title) {
+            float trim = 0.f;
+            bool fill = tex != nullptr;
+            if (!tex && wide) {
+                tex = have->bg.get();
+                fill = true;
+            }
+            if (!tex && have && have->card && have->card->valid()) {
+                tex = have->card.get();
+                trim = have->kind == ArtKind::Box ? 0.125f : 0.f;
+            }
+            if (!tex) {
+                const auto th = m_thumbs.find(g.id);
+                if (th != m_thumbs.end() && th->second.tex && th->second.tex->valid()) tex = th->second.tex.get();
+            }
+            if (tex && fill) drawCover(r, tex, inner, 9.f, kWhite.withAlpha(a), trim, 0.f);
+            else if (tex) drawCover(r, tex, {inner.x + (inner.width - inner.height) * 0.5f, inner.y, inner.height, inner.height}, 9.f,
+                                    kWhite.withAlpha(a), trim, 0.f);
         }
-        r.drawRoundedRect(face, nxui::Color(0.93f, 0.95f, 0.97f, a), 14.f);
-        if (tex) drawCover(r, tex, face, 14.f, kWhite.withAlpha(a), trim, 0.f);
+        for (int ring = 0; ring < 3; ++ring) {
+            const float in = 8.f - 1.5f * static_cast<float>(ring), more = 2.f * static_cast<float>(ring);
+            r.drawRoundedRectOutline({card.x + in, card.y + in, card.width - in * 2.f, card.height - in * 2.f},
+                                     nxui::Color(0.3f, 0.85f, 1.f, (0.85f - 0.28f * ring) * (0.6f + 0.4f * pulse) * a),
+                                     10.f + more, 2.5f);
+        }
 
         const nxui::Rect go = at(kStartButton);
-        r.drawRoundedRect(go, nxui::Color(0.02f, 0.38f, 0.83f, a), 24.f);
-        r.drawRoundedRect({go.x + 8.f, go.y + 3.f, go.width - 16.f, 19.f}, nxui::Color(0.45f, 0.75f, 1.f, 0.55f * a), 9.5f);
-        r.drawRoundedRectOutline(go, nxui::Color(0.75f, 0.9f, 1.f, 0.9f * a), 24.f, 2.f);
+        r.drawRoundedRect({go.x, go.y + 3.f, go.width, go.height}, nxui::Color(0.f, 0.05f, 0.15f, 0.4f * a), 19.f);
+        r.drawRoundedRect(go, nxui::Color(0.02f, 0.52f, 0.92f, a), 19.f);
+        r.drawRoundedRect({go.x + 10.f, go.y + 2.f, go.width - 20.f, 15.f}, nxui::Color(0.6f, 0.9f, 1.f, 0.55f * a), 7.5f);
         const std::string label = tr(isRunning(g.id) ? "Continue" : "Start");
         textMid(r, m_fLabel, label, go.x + (go.width - measured(m_fLabel, label).x) * 0.5f, go.y + go.height * 0.5f,
                 nxui::Color(1.f, 1.f, 1.f, a));
-
-        const std::string name = fit(m_fTitle, g.name, 900.f);
-        const float nx = x0 + 640.f - measured(m_fTitle, name).x * 0.5f;
-        textMid(r, m_fTitle, name, nx + 1.f, 532.f + 2.f, nxui::Color(0.f, 0.05f, 0.1f, 0.65f * a));
-        textMid(r, m_fTitle, name, nx, 532.f, nxui::Color(1.f, 1.f, 1.f, a));
     });
-    if (q < 0.02f) r.drawRoundedRectOutline(rect, nxui::Color(1.f, 1.f, 1.f, 0.3f), kStartRadius, 1.5f);
+    if (q < 0.02f) r.drawRoundedRectOutline(rect, nxui::Color(1.f, 1.f, 1.f, 0.22f), kStartRadius, 1.5f);
 }
 
-// Over HOME: the screens come in from the right, one after another.
+// Over HOME's wallpaper: the screens side by side, turned in depth as they pass;
+// opening, the pebble flips up and away while its page grows out of the middle.
 void CardsActivity::drawStartScreens(nxui::Renderer& r) {
     const std::vector<std::string> list = startList();
     const int count = static_cast<int>(list.size());
-    const float x0 = 1280.f * (1.f - clamp01(m_startPos));
-    if (const nxui::Texture* wall = wallFrame()) drawCover(r, wall, {x0, 0.f, 1280.f - x0, 720.f}, 0.f, kWhite);
-    else if (x0 <= 0.5f) drawPebbleSky(r);
-    else r.drawGradientRect({x0, 0.f, 1280.f - x0, 720.f}, nxui::Color(0.f, 0.07f, 0.36f, 1.f), nxui::Color(0.02f, 0.45f, 0.96f, 1.f));
+    const float since = m_time - m_openAt;
+    const bool opening = since < kOpenFor && m_startAt > 0 && m_startAt <= count;
+    const float u = opening ? clamp01(since / kOpenFor) : 1.f;
 
-    const float from = std::max(m_startPos, 1.f); // (the first one comes in with its backdrop)
     for (int i = 1; i <= count; ++i) {
-        const float away = static_cast<float>(i) - from;
-        if (std::abs(away) >= 0.999f) continue;
+        const float away = static_cast<float>(i) - m_startPos;
+        if (opening ? i != m_startAt : std::abs(away) >= 1.05f) continue;
         int page = 0, index = 0;
         if (!startFind(list[(size_t)i - 1], page, index)) continue;
-        PebblePeel flat;
-        drawStartPage(r, pageGames(page)[(size_t)index], x0 + away * 1280.f, i == m_startAt ? m_startPeel : flat);
+        const float d = std::clamp(away, -1.f, 1.f), far = std::abs(d);
+        if (opening) {
+            const float grow = easeOut((u - 0.16f) / 0.84f);
+            if (grow <= 0.001f) continue;
+            r.setWarp({640.f, 370.f}, 0.1f + 0.9f * grow, {0.f, 0.f}, 0.f);
+        } else if (far > 0.001f) {
+            r.setWarp({640.f, 381.f}, 1.f - 0.1f * far, {away * kPageStep, 0.f}, 0.13f * d);
+        }
+        PebblePeel still;
+        still.pull = still.rest = kStartRest;
+        drawStartPage(r, pageGames(page)[(size_t)index], 0.f, i == m_startAt ? m_startPeel : still);
+        r.clearWarp();
     }
 
-    // The arrows at the sides.
-    const nxui::Color white(1.f, 1.f, 1.f, 0.95f);
-    r.drawTriangle({x0 + 24.f, 390.f}, {x0 + 50.f, 370.f}, {x0 + 50.f, 410.f}, white);
-    if (m_startAt < count) r.drawTriangle({x0 + 1256.f, 390.f}, {x0 + 1230.f, 410.f}, {x0 + 1230.f, 370.f}, white);
+    if (opening) { // the pebble: up to the right, flipping, then through
+        int page = 0, index = 0;
+        if (startFind(list[(size_t)m_startAt - 1], page, index)) {
+            const float go = easeOut(u), spin = std::cos(6.2831853f * 1.25f * easeInOut(u));
+            const nxui::Vec2 from{m_openFrom.x + m_openFrom.width * 0.5f, m_openFrom.y + m_openFrom.height * 0.5f};
+            const nxui::Vec2 mid{from.x + (930.f - from.x) * go, from.y + (190.f - from.y) * go - 60.f * std::sin(3.14159f * go)};
+            const float radius = m_openFrom.width * 0.5f + 90.f * go;
+            drawOrb(r, pageGames(page)[(size_t)index], mid, radius * (0.1f + 0.9f * std::abs(spin)), radius,
+                    {0.4f * std::sin(6.2831853f * u), 0.f}, 1.f, 1.f - smoothstep(0.55f, 0.95f, u));
+        }
+    }
+
+    // Silver arrows at the sides.
+    const float bob = m_settings.motion ? 3.f * std::sin(m_decoTime * 3.f) : 0.f;
+    const float shown = smoothstep(0.55f, 1.f, u) * clamp01(m_startPos);
+    auto arrow = [&](float tip, float dir) {
+        r.drawTriangle({tip, 395.f}, {tip + dir * 28.f, 373.f}, {tip + dir * 28.f, 395.f}, nxui::Color(1.f, 1.f, 1.f, 0.95f * shown));
+        r.drawTriangle({tip, 395.f}, {tip + dir * 28.f, 395.f}, {tip + dir * 28.f, 417.f}, nxui::Color(0.66f, 0.78f, 0.9f, 0.95f * shown));
+    };
+    arrow(22.f - bob, 1.f);
+    if (m_startAt < count) arrow(1258.f + bob, -1.f);
 
     // The bar: home and dots in the middle, the time and battery on the right.
-    r.drawRect({x0, 0.f, 1280.f - x0, 64.f}, nxui::Color(0.01f, 0.03f, 0.06f, 0.72f));
-    r.drawRect({x0, 63.f, 1280.f - x0, 1.f}, nxui::Color(0.7f, 0.85f, 1.f, 0.3f));
-    if (x0 > 0.5f) return;
-    if (m_settings.recentsTab) drawRecentDots(r, 32.f, count, m_startAt, 1.f);
-    else icon(r, "home", 640.f, 32.f, 24.f, white);
-    const float cellX = 1202.f;
+    const float bar = clamp01(opening ? u * 3.f : m_startPos * 1.6f);
+    const nxui::Color white(1.f, 1.f, 1.f, bar);
+    r.drawGradientRect({0.f, 0.f, 1280.f, 44.f}, nxui::Color(0.08f, 0.09f, 0.11f, 0.97f * bar), nxui::Color(0.f, 0.f, 0.f, 0.97f * bar));
+    r.drawRect({0.f, 44.f, 1280.f, 1.f}, nxui::Color(0.6f, 0.75f, 1.f, 0.28f * bar));
+    if (m_settings.recentsTab) drawRecentDots(r, 22.f, count, m_startAt, bar);
+    else icon(r, "home", 640.f, 22.f, 24.f, white);
+    const float cellX = 1214.f;
     const float wNow = measured(m_fBody, m_battery).x;
-    switchu::battery_drawing::drawBattery(r, {cellX, 23.f, 34.f, 18.f}, m_battery.empty() ? -1 : std::atoi(m_battery.c_str()),
-                                          m_charging, 1.f);
-    textMid(r, m_fBody, m_battery, cellX - 12.f - wNow, 32.f, white);
+    switchu::battery_drawing::drawBattery(r, {cellX, 13.f, 34.f, 18.f}, m_battery.empty() ? -1 : std::atoi(m_battery.c_str()),
+                                          m_charging, bar);
+    textMid(r, m_fBody, m_battery, cellX - 12.f - wNow, 22.f, white);
     const float wClock = measured(m_fPill, m_clock).x;
-    textMid(r, m_fPill, m_clock, cellX - 36.f - wNow - wClock, 32.f, white);
+    textMid(r, m_fPill, m_clock, cellX - 34.f - wNow - wClock, 22.f, white);
 }

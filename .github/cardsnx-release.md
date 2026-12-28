@@ -29,9 +29,11 @@ If HOME looks different (you used CardsNX before), choose **Settings > Customisa
 ### Start screen and Recents Tab
 Opening a game shows its page first: your picture, a gear for the game's options, and **Start**. **+** also opens the options, **B** goes back.
 
-With the **Recents Tab** on, games you opened wait to the right of HOME, newest first, with a home icon and dots at the top. Move with Left / Right on either stick or the D-pad, or swipe. **Peel** a page away (drag its top-right corner, or press **Y**) to remove it. A running game asks before it closes.
+With the **Recents Tab** on, games you opened wait to the right of HOME, newest first, turning in depth as you scroll. A home icon and dots at the top show where you are. Move with Left / Right on either stick or the D-pad, or swipe. **Peel** a page away (drag its top-right corner, or press **Y**) to remove it. A running game asks before it closes.
 
 - **Pictures**: gear > Pictures > **Start screen picture** (the peelable page) or **Start button picture**. Both come from SteamGridDB or your `my-pictures` folder.
+- **Start** shows the game's title picture (+ > Title picture) when it has one, unless you chose a Start button picture.
+- **Settings > Customisation > Recents indicator**: on HOME, dots at the bottom, an arrow at the right, or nothing.
 - **Settings > Customisation > Recents Tab** and **Start screen** turn each on or off.
 
 ### Wallpapers
@@ -48,8 +50,11 @@ Your picture on a page in a dark frame, with the time and date and a lifted top-
 - **Picture**: choose what's on the page.
 - **Border**: Dark, Blend with picture, or Stretch picture.
 - **Password**: 4 to 8 D-pad presses. Without one, peeling goes straight to HOME.
-- **Unlock animation**: Bubble pop, Rain drop, Float up, Burst or Flip.
+- **Unlock animation**: Classic (new, the default), Bubble pop, Rain drop, Float up, Burst or Flip.
 - **Try the lock screen** shows it right away.
+
+### Sounds
+Pebble has its own sounds, built in. To replace one, put a WAV with its name in `switch/CardsNX/sounds/pebble/`: navigation, activation, confirm, launch_game, show_modal, hide_modal, tab_transition, toggle_on, toggle_off, peel, unlock. **Settings** still turns sounds off or changes their volume.
 
 ### Status bar
 **Settings > Customisation > Status bar** shows or hides the console's temperature (**Temperature in the bar**) and the SD card's free space (**Free space in the bar**).

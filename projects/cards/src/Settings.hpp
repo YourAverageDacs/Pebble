@@ -90,10 +90,11 @@ struct Settings {
     bool askUser = false;       // starting a game asks who's playing, as Nintendo's HOME does
     std::string panelApp = "news"; // the panel's right button: "news", "" nothing, else a card's id (hex)
     bool lockScreen = true;     // a lock screen when the console wakes
-    int unlockAnim = 0;         // Pebble: how HOME appears after the lock screen (0..4)
+    int unlockAnim = 5;         // Pebble: how HOME appears after the lock screen (0..4, 5 Classic)
     int lockBorder = 0;         // Pebble: the lock screen's edge: 0 dark, 1 blended with its picture, 2 the picture stretched over it
     bool startScreen = true;    // Pebble: a game opens its start screen first
     bool recentsTab = true;     // Pebble: start screens stay beside HOME until peeled away
+    int recentsHint = 0;        // how HOME says they're there: 0 dots at the bottom, 1 an arrow at the right, 2 nothing
     std::vector<std::string> recents; // newest first: a .nro's path, or a title's id
     bool lockMusic = false;     // the menu's music keeps playing on the lock screen
     bool keepHomebrew = true;   // HOME leaves a homebrew app open to resume, as a game (off: HOME closes it)
@@ -221,12 +222,14 @@ struct Settings {
             askUser = j.value("askUser", askUser);
             panelApp = j.value("panelApp", panelApp);
             lockScreen = j.value("lockScreen", lockScreen);
-            unlockAnim = std::clamp(j.value("unlockAnim", unlockAnim), 0, 4);
+            unlockAnim = std::clamp(j.value("unlockAnim", unlockAnim), 0, 5);
+            if (!j.contains("classicUnlock")) unlockAnim = 5; // (once: Classic is new)
             if (!j.contains("unlockAnim")) lockScreen = true; // (once: Pebble's lock screen is new)
             lockBorder = std::clamp(j.value("lockBorder", lockBorder), 0, 2);
             startScreen = j.value("startScreen", startScreen);
             recentsTab = j.value("recentsTab", recentsTab);
             recents = j.value("recents", recents);
+            recentsHint = std::clamp(j.value("recentsHint", recentsHint), 0, 2);
             lockMusic = j.value("lockMusic", lockMusic);
             keepHomebrew = j.value("keepHomebrew", keepHomebrew);
             hbPath = j.value("hbPath", hbPath);
@@ -262,7 +265,7 @@ struct Settings {
                             {"motion", motion}, {"bgMotion", bgMotion}, {"startPage", startPage}, {"pageOrder", pageOrder},
                             {"sortOrder", sort}, {"haze", haze}, {"boxArt", boxArt}, {"accent", accent},
                             {"glass", glass}, {"style", style}, {"layout", layout}, {"launchStyle", launchStyle}, {"clock24", clock24}, {"showFree", showFree}, {"showTemp", showTemp}, {"titlePics", titlePics}, {"mediaIn", mediaIn}, {"mediaOut", mediaOut}, {"gamesIn", gamesIn}, {"gamesOut", gamesOut}, {"fullCards", fullCards}, {"nroHash", nroHash}, {"titles", titles}, {"askUser", askUser}, {"panelApp", panelApp},
-                            {"lockScreen", lockScreen}, {"unlockAnim", unlockAnim}, {"lockBorder", lockBorder}, {"startScreen", startScreen}, {"recentsTab", recentsTab}, {"recents", recents}, {"lockMusic", lockMusic}, {"keepHomebrew", keepHomebrew}, {"hbPath", hbPath}, {"hbHost", hbHost}, {"hiddenCards", hiddenCards}, {"sheetBack", sheetBack}, {"sheetBackRow", sheetBackRow}, {"hiddenPages", hiddenPages}, {"switube", switube}, {"spotify", spotify}, {"deckPlay", deckPlay}, {"picturesAt", picturesAt}, {"achSeenAt", achSeenAt},{"intro2", introDone}, {"wallpaper", wallpaper}, {"names", names},
+                            {"lockScreen", lockScreen}, {"unlockAnim", unlockAnim}, {"classicUnlock", true}, {"lockBorder", lockBorder}, {"startScreen", startScreen}, {"recentsTab", recentsTab}, {"recents", recents}, {"recentsHint", recentsHint}, {"lockMusic", lockMusic}, {"keepHomebrew", keepHomebrew}, {"hbPath", hbPath}, {"hbHost", hbHost}, {"hiddenCards", hiddenCards}, {"sheetBack", sheetBack}, {"sheetBackRow", sheetBackRow}, {"hiddenPages", hiddenPages}, {"switube", switube}, {"spotify", spotify}, {"deckPlay", deckPlay}, {"picturesAt", picturesAt}, {"achSeenAt", achSeenAt},{"intro2", introDone}, {"wallpaper", wallpaper}, {"names", names},
                             {"sheetOrder", sheetOrder}, {"user", user}, {"lastGame", lastGame}, {"listsAt", listsAt}, {"perfLog", perfLog}, {"language", language},
                             {"orderGames", order[0]}, {"orderHomebrew", order[1]}, {"orderNintendo", order[2]},
                             {"orderMedia", order[3]}};

@@ -6,7 +6,7 @@ namespace {
 const nxui::Rect kPage{36.f, 28.f, 1208.f, 664.f};
 constexpr float kPageRadius = 26.f;
 constexpr float kPi = 3.14159265f;
-constexpr float kRevealFor = 1.3f; // HOME's parts appearing, all done by then
+constexpr float kRevealFor = 0.9f; // HOME's parts appearing, all done by then
 const nxui::Vec2 kRestPull{-128.f, 104.f}; // from the page's corner to where its tip lies
 
 nxui::Vec2 unit(const nxui::Vec2& v) {
@@ -29,19 +29,20 @@ float fullPull(const nxui::Rect& page, const nxui::Vec2& dir) {
 }
 
 // 0 at rest .. 1 off.
-float peeled(const nxui::Rect& page, const nxui::Vec2& pull) {
-    const float rest = std::sqrt(kRestPull.x * kRestPull.x + kRestPull.y * kRestPull.y);
+float peeled(const nxui::Rect& page, const nxui::Vec2& pull, const nxui::Vec2& at) {
+    const float rest = std::sqrt(at.x * at.x + at.y * at.y);
     const float len = std::sqrt(pull.x * pull.x + pull.y * pull.y);
     const float q = (len - rest) / (fullPull(page, unit(pull)) - rest);
     return q > 0.999f ? 1.f : std::max(0.f, q);
 }
 
-void peelReset(PebblePeel& p, const nxui::Rect& page, bool open) {
+void peelReset(PebblePeel& p, const nxui::Rect& page, bool open, const nxui::Vec2& rest = kRestPull) {
     p = PebblePeel{};
+    p.rest = p.pull = rest;
     p.q = open ? 1.f : 0.f;
     p.open = open;
     if (open) {
-        const nxui::Vec2 dir = unit(kRestPull);
+        const nxui::Vec2 dir = unit(p.rest);
         const float full = fullPull(page, dir);
         p.pull = {dir.x * full, dir.y * full};
     }
@@ -102,18 +103,18 @@ void peelSettle(PebblePeel& p, const nxui::Rect& page, float dt, bool motion) {
             reach = motion ? std::min(full, reach + p.fling * dt) : full;
             p.pull = {dir.x * reach, dir.y * reach};
         } else if (!motion) {
-            p.pull = kRestPull;
+            p.pull = p.rest;
             p.vel = {0.f, 0.f};
         } else { // falls back, keeping the speed it was let go with
             for (float left = std::min(dt, 0.1f); left > 0.f; left -= 1.f / 120.f) {
                 const float h = std::min(left, 1.f / 120.f);
-                p.vel.x += ((kRestPull.x - p.pull.x) * 121.f - p.vel.x * 22.f) * h;
-                p.vel.y += ((kRestPull.y - p.pull.y) * 121.f - p.vel.y * 22.f) * h;
+                p.vel.x += ((p.rest.x - p.pull.x) * 121.f - p.vel.x * 22.f) * h;
+                p.vel.y += ((p.rest.y - p.pull.y) * 121.f - p.vel.y * 22.f) * h;
                 p.pull = heldPull({p.pull.x + p.vel.x * h, p.pull.y + p.vel.y * h});
             }
         }
     }
-    p.q = peeled(page, p.pull);
+    p.q = peeled(page, p.pull, p.rest);
 }
 
 using Poly = std::vector<nxui::Vec2>;
@@ -168,6 +169,8 @@ struct PeelFace {
     float radius;
     const nxui::Texture* pic; // nullptr: deep blue
     float zoom, panX, panY;
+    nxui::Color paper{0.8f, 0.83f, 0.87f, 1.f}; // the page's back
+    nxui::Color tone{0.08f, 0.24f, 0.45f, 1.f}; // with no picture
 };
 
 template <class Print>
@@ -203,15 +206,22 @@ void drawPeeled(nxui::Renderer& r, const PeelFace& f, const PebblePeel& peel, fl
         } else { // no picture: deep blue
             const float k = clamp01((p.y - rect.y) / rect.height);
             uv = {0.f, 0.f};
-            c = nxui::Color((0.08f - 0.05f * k) * light, (0.24f - 0.17f * k) * light, (0.45f - 0.3f * k) * light, 1.f);
+            const float fall = (1.f - 0.62f * k) * light;
+            c = nxui::Color(f.tone.r * fall, f.tone.g * fall, f.tone.b * fall, 1.f);
         }
     };
 
     // The part still lying flat.
-    fillPoly(r, pic, clipPoly(page, n, fold, -1.f), [&](const nxui::Vec2& s, nxui::Vec2& p, nxui::Vec2& uv, nxui::Color& c) {
-        p = s;
-        face(s, uv, c, 1.f);
-    });
+    const Poly flat = clipPoly(page, n, fold, -1.f);
+    constexpr int kSlices = 8;
+    for (int i = 0; i < kSlices; ++i) {
+        const float left = rect.x + rect.width * i / kSlices, right = rect.x + rect.width * (i + 1) / kSlices;
+        fillPoly(r, pic, clipPoly(clipPoly(flat, {1.f, 0.f}, left, 1.f), {1.f, 0.f}, right, -1.f),
+                 [&](const nxui::Vec2& s, nxui::Vec2& p, nxui::Vec2& uv, nxui::Color& c) {
+                     p = s;
+                     face(s, uv, c, 1.f);
+                 });
+    }
     print();
 
     if (q < 1.f) {
@@ -250,7 +260,7 @@ void drawPeeled(nxui::Renderer& r, const PeelFace& f, const PebblePeel& peel, fl
             });
         }
         // Over the top: the page's glossy back.
-        auto back = [](float light) { return nxui::Color(0.80f * light, 0.83f * light, 0.87f * light, 1.f); };
+        auto back = [&](float light) { return nxui::Color(f.paper.r * light, f.paper.g * light, f.paper.b * light, 1.f); };
         for (int i = 0; i < kSteps; ++i) {
             const float from = kPi * roll * (0.5f + 0.5f * i / kSteps), to = kPi * roll * (0.5f + 0.5f * (i + 1) / kSteps);
             fillPoly(r, nullptr, band(from, to), [&](const nxui::Vec2& s, nxui::Vec2& p, nxui::Vec2& uv, nxui::Color& c) {
@@ -342,7 +352,7 @@ bool CardsActivity::pebbleLockGate(float dt) {
     if (password && m_lockPeel.open && m_lockPeel.q >= 1.f) return false; // the password's turn
     const nxui::Rect page = lockPage(m_settings.lockBorder);
     if (m_lockIn > 0.25f) {
-        if (peelFinger(m_lockPeel, page, in, dt, true)) m_audio.play("activation");
+        if (peelFinger(m_lockPeel, page, in, dt, true)) m_audio.play("peel");
         if (!m_lockPeel.open) {
             bool pressed = false;
             for (B b : {B::A, B::B, B::X, B::Y, B::L, B::R, B::ZL, B::ZR, B::Plus, B::Minus,
@@ -352,7 +362,7 @@ bool CardsActivity::pebbleLockGate(float dt) {
                 m_lockPeel.open = true;
                 m_lockPeel.drag = false;
                 m_lockPeel.fling = 300.f;
-                m_audio.play("activation");
+                m_audio.play("peel");
             }
         }
     }
@@ -480,12 +490,23 @@ bool CardsActivity::pebbleRevealing() const {
 
 // One bubble (slot 0..13 of its screen) on its way in: moves and sizes `card`.
 void CardsActivity::pebbleReveal(int slot, nxui::Rect& card, float& alpha) const {
-    const float since = m_time - m_revealAt;
+    const float since = (m_time - m_revealAt) * 1.45f;
     const nxui::Vec2 spot = pebbleSpot(slot);
     const float column = clamp01((spot.x - 228.f) / 824.f); // left 0 .. right 1
     nxui::Vec2 mid{card.x + card.width * 0.5f, card.y + card.height * 0.5f};
     float w = card.width, h = card.height;
     switch (m_settings.unlockAnim) {
+    case 5: { // Classic: out of the dark, each from its own depth into place
+        const float u = clamp01((since - 0.16f - 0.14f * pebbleSeed(slot, 8.3f)) / 0.85f);
+        const float rest = 1.f - u, k = 1.f - rest * rest * rest * rest;
+        const float from = pebbleSeed(slot, 6.7f) < 0.3f ? 0.55f : 1.6f + 1.3f * pebbleSeed(slot, 9.1f);
+        const float depth = from + (1.f - from) * k;
+        mid = {640.f + (mid.x - 640.f) * depth, 394.f + (mid.y - 394.f) * depth};
+        w *= depth;
+        h *= depth;
+        alpha = clamp01((since - 0.16f) * 4.f);
+        break;
+    }
     case 1: { // Rain drop: they fall in, column by column, and bounce
         const float u = clamp01((since - 0.3f * column - 0.12f * pebbleSeed(slot, 2.1f)) / 0.75f);
         const float fall = u < 0.6f ? 1.f - (u / 0.6f) * (u / 0.6f) : -0.09f * std::sin((u - 0.6f) / 0.4f * kPi);

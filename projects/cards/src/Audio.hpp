@@ -23,6 +23,7 @@ public:
     void skip(int dir);                 // the next (1) or previous (-1) track
     std::string trackName() const;      // what's playing, by its title ("" = nothing)
     void setSounds(bool on, int volume = -1);
+    void setPebble(bool on) { m_pebble = on; } // Pebble's own sounds
     void play(const char* sound);       // "navigation", "activation", "launch_game", ...
     void fadeOut(int ms);               // before launching something
     void pause();                       // the console sleeps / an applet opens
@@ -47,6 +48,7 @@ private:
     void loadWanted();
     size_t shuffled() const; // a random song, not the one playing (2+ songs)
 
+    bool m_pebble = false;
     bool m_open = false, m_sounds = true, m_music = true, m_shuffle = false, m_repeat = false;
     int m_volume = 60, m_soundVolume = 80;
     std::vector<std::string> m_tracks, m_titles;

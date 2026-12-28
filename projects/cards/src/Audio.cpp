@@ -1,4 +1,5 @@
 #include "Audio.hpp"
+#include "PebbleSounds.hpp"
 #ifdef HOMENX_NATIVE_YOUTUBE
 #include "pcm_output.hpp"
 #endif
@@ -276,6 +277,10 @@ void Audio::opened() {
         for (const char* name : {"navigation", "activation", "confirm", "launch_game", "show_modal", "hide_modal",
                                  "tab_transition", "toggle_on", "toggle_off"})
             l.sounds.emplace_back(name, readAll(std::string(kSounds) + "/sfx/" + name + ".wav"));
+        for (const char* name : pebblesfx::kNames) { // Pebble's: the card's own, else made here
+            std::vector<unsigned char> own = readAll(std::string("sdmc:/switch/CardsNX/sounds/pebble/") + name + ".wav");
+            l.sounds.emplace_back(std::string("p:") + name, own.empty() ? pebblesfx::make(name) : std::move(own));
+        }
         return l;
     });
     setMusic(m_music, m_volume); // (as HOME asked meanwhile)
@@ -425,8 +430,11 @@ void Audio::setSounds(bool on, int volume) {
 
 void Audio::play(const char* sound) {
     if (!m_open || !m_sounds) return;
+    std::string want = sound;
+    if (m_pebble) want = "p:" + want;
+    else if (want == "peel" || want == "unlock") want = "activation";
     for (auto& [name, c] : m_chunks)
-        if (name == sound) {
+        if (name == want) {
             Mix_PlayChannel(-1, c, 0);
             return;
         }
