@@ -2,7 +2,7 @@ name: Build CardsNX
 
 on:
   push:
-    branches: [master]
+    branches: [master, 'test/**']
   workflow_dispatch:
 
 env:
