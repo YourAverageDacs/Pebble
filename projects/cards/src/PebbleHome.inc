@@ -112,11 +112,18 @@ void CardsActivity::updatePebble(float dt) {
     m_screenPos = m_settings.motion ? target + (m_scrollFrom - target) * pebbleSpring(m_time - m_scrollAt) : target;
 }
 
-// The bottom row lands first.
+// When each one sets off, by the way back chosen.
 float CardsActivity::pebbleReturnDelay(int index) const {
     const int slot = index % kPebbleScreen;
-    const float row = slot < 5 ? 2.f : slot < 9 ? 1.f : 0.f;
-    return 0.07f * row + 0.09f * pebbleSeed(index, 4.3f);
+    const float row = slot < 5 ? 0.f : slot < 9 ? 1.f : 2.f;
+    const float jitter = 0.09f * pebbleSeed(index, 4.3f);
+    const nxui::Vec2 spot = pebbleSpot(slot);
+    switch (m_returnKind) {
+    case 1: return 0.07f * (2.f - row) + jitter;                     // drop: the bottom row first
+    case 2: return 0.07f * row + jitter;                             // rise: the top row first
+    case 5: return std::hypot(spot.x - 640.f, spot.y - 394.f) * 0.00065f; // pop: from the middle out
+    default: return 2.f * jitter;
+    }
 }
 
 void CardsActivity::kickPebble(int index, float vx, float vy, float spinYaw, float spinPitch) {
@@ -258,10 +265,10 @@ void CardsActivity::drawPebbleSky(nxui::Renderer& r) {
 
 // ---------------------------------------------------------------- the bubbles
 
-// The shine, the shadow and the cursor ring, made once.
+// The shine and the cursor ring, made once.
 void CardsActivity::makeOrbTextures() {
     constexpr int n = 192;
-    std::vector<std::uint8_t> gloss(n * n * 4), shade(n * n * 4), ring(n * n * 4);
+    std::vector<std::uint8_t> gloss(n * n * 4), ring(n * n * 4);
     auto step = [](float a, float b, float x) {
         const float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
         return t * t * (3.f - 2.f * t);
@@ -299,8 +306,6 @@ void CardsActivity::makeOrbTextures() {
             over(1.f, 1.f, 1.f, 0.85f * bell(std::sqrt(gx * gx + gy * gy)));
             over(1.f, 1.f, 1.f, 0.3f * bell((d - 0.965f) / 0.022f) * (0.5f + 0.5f * std::abs(y)));
             put(gloss, step(1.f, 1.f - 3.f / n, d));
-            over(0.f, 0.02f, 0.08f, 0.52f * step(1.f, 0.66f, d));
-            put(shade, 1.f);
             over(0.05f, 0.7f, 1.f, 0.85f * bell((d - 0.87f) / 0.085f));
             over(0.55f, 0.98f, 1.f, bell((d - 0.865f) / 0.032f));
             put(ring, step(1.f, 0.95f, d));
@@ -310,7 +315,6 @@ void CardsActivity::makeOrbTextures() {
         if (tex->loadFromPixels(app().gpu(), app().renderer(), px.data(), n, n)) to = std::move(tex);
     };
     load(m_orbGloss, gloss);
-    load(m_orbShadow, shade);
     load(m_orbRing, ring);
 }
 
@@ -335,8 +339,6 @@ void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& 
     }
     const float yaw = std::clamp(tilt.x, -0.6f, 0.6f), pitch = std::clamp(tilt.y, -0.55f, 0.55f);
     const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
-    if (m_orbShadow) r.drawTexture(m_orbShadow.get(), {mid.x - rx * 1.14f - sy * rx * 0.16f, mid.y - ry * 1.14f + ry * (0.19f + sp * 0.12f),
-                                   rx * 2.28f, ry * 2.28f}, kWhite.withAlpha(a));
     // The square of the picture on the face (+ > Resize and crop applies).
     float u = 0.5f, v = 0.5f, hu = 0.f, hv = 0.f;
     if (tex) {
@@ -376,17 +378,6 @@ void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& 
         return nxui::Color(clamp01(c.r * k * light), clamp01(c.g * k * light), clamp01(c.b * k * light), a);
     };
 
-    // The side of the bubble: a darker disc behind, showing on the side turned toward you.
-    const float thin = 1.f - clamp01(rx / std::max(1.f, ry)); // flipping: the coin's edge
-    const nxui::Vec2 back{mid.x - sy * rx * 0.17f + ry * 0.2f * std::sqrt(std::max(0.f, thin)), mid.y + sp * ry * 0.17f};
-    for (int k = 0; k < around; ++k) {
-        const float t0 = 6.2831853f * static_cast<float>(k) / around, t1 = 6.2831853f * static_cast<float>(k + 1) / around;
-        const nxui::Vec2 p[3] = {back, {back.x + std::cos(t0) * rx * 0.99f, back.y + std::sin(t0) * ry * 0.99f},
-                                 {back.x + std::cos(t1) * rx * 0.99f, back.y + std::sin(t1) * ry * 0.99f}};
-        const nxui::Vec2 uv[3] = {};
-        const nxui::Color c[3] = {tone(seed, 0.5f), tone(seed, 0.32f), tone(seed, 0.32f)};
-        r.drawTriangleEx(nullptr, p, uv, c);
-    }
     // A solid body first: a see-through icon never shows the wallpaper through the ball.
     const Point top = point(0, 0);
     for (int k = 0; k < around; ++k) {
@@ -451,9 +442,27 @@ bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen, float
         mid.x += m_bodies[(size_t)index].x;
         mid.y += m_bodies[(size_t)index].y;
     }
-    if (pebbleReturning()) // dropping back in from above, with a bounce
-        mid.y -= 720.f * pebbleSpring((m_time - m_returnAt - pebbleReturnDelay(index)) * 0.85f);
-    const float size = kPebbleSize * (chosen > 0.f ? 1.07f : 1.f);
+    float size = kPebbleSize * (chosen > 0.f ? 1.07f : 1.f);
+    if (pebbleReturning()) { // back after the last page was peeled; left goes from 1 to 0 with a bounce
+        const float since2 = m_time - m_returnAt - pebbleReturnDelay(index);
+        const float left = pebbleSpring(since2 * 0.85f);
+        const float dx = mid.x - 640.f, dy = mid.y - 394.f;
+        switch (m_returnKind) {
+        case 2: mid.y += 640.f * left; break;
+        case 3: // fly in from close to your face
+            mid = {640.f + dx * (1.f + 1.3f * left), 394.f + dy * (1.f + 1.3f * left)};
+            size *= 1.f + 1.3f * left;
+            break;
+        case 4: { // swirl into place
+            const float turn = 2.4f * left, far = 1.f + 1.1f * left, c = std::cos(turn), s = std::sin(turn);
+            mid = {640.f + (dx * c - dy * s) * far, 394.f + (dx * s + dy * c) * far};
+            break;
+        }
+        case 5: size *= std::max(0.f, 1.f - left); break;
+        default: mid.y -= 720.f * left; break;
+        }
+        if (fade) *fade *= clamp01(since2 * 6.f);
+    }
     card = {mid.x - size * 0.5f, mid.y - size * 0.5f + 60.f * (1.f - easeOut(m_intro)), size, size};
     if (pebbleRevealing()) {
         float shownNow = 1.f;
@@ -545,7 +554,7 @@ void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
     if (pebbleReturning()) a *= easeOut((m_time - m_returnAt) / 0.5f);
     if (a <= 0.001f) return;
     if (classicBar()) {
-        drawClassicBar(r, a, true, m_settings.recentsTab ? static_cast<int>(startList().size()) : 0, 0);
+        drawClassicBar(r, a, m_settings.recentsTab ? static_cast<int>(startList().size()) : 0, 0);
         return;
     }
     const nxui::Color white(1.f, 1.f, 1.f, a), pale(0.82f, 0.89f, 0.95f, a);
@@ -633,10 +642,43 @@ void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
     }
 }
 
+// The Classic battery: nub on the left, a glassy cell filling green from the
+// right; charging, a bolt flashes and a light runs along the charge.
+void CardsActivity::drawClassicBattery(nxui::Renderer& r, const nxui::Rect& b, float a) {
+    const int level = m_battery.empty() ? 0 : std::clamp(std::atoi(m_battery.c_str()), 0, 100);
+    const bool low = level <= 15 && !m_charging;
+    const nxui::Rect body{b.x + 5.f, b.y, b.width - 5.f, b.height};
+    r.drawRoundedRect({b.x, b.y + b.height * 0.27f, 8.f, b.height * 0.46f}, nxui::Color(0.83f, 0.93f, 0.25f, a), 2.5f);
+    r.drawRoundedRect(body, nxui::Color(0.36f, 0.38f, 0.2f, a), 3.f);
+    r.drawGradientRect({body.x + 1.f, body.y + 1.f, body.width - 2.f, body.height * 0.5f},
+                       nxui::Color(0.8f, 0.82f, 0.66f, a), nxui::Color(0.93f, 0.94f, 0.82f, a));
+    const float room = body.width - 2.f, full = room * static_cast<float>(level) / 100.f;
+    const float left = body.x + 1.f + room - full, half = body.height * 0.5f;
+    if (full > 0.5f) {
+        r.drawGradientRect({left, body.y + 1.f, full, half - 1.f},
+                           low ? nxui::Color(1.f, 0.62f, 0.55f, a) : nxui::Color(0.74f, 0.84f, 0.18f, a),
+                           low ? nxui::Color(1.f, 0.86f, 0.8f, a) : nxui::Color(0.93f, 0.97f, 0.66f, a));
+        r.drawGradientRect({left, body.y + half, full, half - 1.f},
+                           low ? nxui::Color(0.9f, 0.18f, 0.12f, a) : nxui::Color(0.3f, 0.7f, 0.03f, a),
+                           low ? nxui::Color(0.6f, 0.05f, 0.02f, a) : nxui::Color(0.19f, 0.52f, 0.f, a));
+    }
+    r.drawRect({body.x + 2.f, body.y + 2.f, body.width - 4.f, 2.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f * a));
+    r.drawRoundedRectOutline(body, nxui::Color(0.85f, 0.9f, 0.6f, 0.65f * a), 3.f, 1.f);
+    if (!m_charging) return;
+    const float t = m_settings.motion ? m_time : 0.f;
+    const float run = std::fmod(t * 0.9f, 1.f); // right to left, as it fills
+    const float sweep = body.x + body.width - 8.f - run * (body.width - 10.f);
+    r.drawRect({sweep, body.y + 2.f, 6.f, body.height - 4.f}, nxui::Color(1.f, 1.f, 1.f, 0.4f * (1.f - run) * a));
+    const float flash = m_settings.motion ? 0.65f + 0.35f * std::sin(t * 7.f) : 1.f;
+    const nxui::Rect zap{body.x + body.width * 0.5f - 11.f, body.y - 1.f, 22.f, body.height + 2.f};
+    switchu::battery_drawing::drawLightningBolt(r, {zap.x + 1.f, zap.y + 1.f, zap.width, zap.height},
+                                                nxui::Color(0.f, 0.15f, 0.f, 0.6f * a), nxui::Color(0.f, 0.f, 0.f, 0.f), 0.f);
+    switchu::battery_drawing::drawLightningBolt(r, zap, nxui::Color(1.f, 1.f, flash, a), nxui::Color(0.f, 0.f, 0.f, 0.f), 0.f);
+}
+
 // The Classic bar: black and glossy, with the home icon and the open games in
-// the middle. On HOME (home = true) it also holds the page tabs, music and
-// settings. Nothing else: no clock, battery or corner bubble.
-void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, bool home, int count, int at) {
+// the middle and the clock and battery at the right. Nothing else.
+void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, int count, int at) {
     if (a <= 0.001f) return;
     const nxui::Color white(1.f, 1.f, 1.f, a);
     r.drawGradientRect({0.f, 0.f, 1280.f, 44.f}, nxui::Color(0.13f, 0.13f, 0.14f, a), nxui::Color(0.f, 0.f, 0.f, a));
@@ -654,29 +696,15 @@ void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, bool home, int co
         drawOrb(r, pageGames(page)[(size_t)index], {x, 22.f}, rad, rad, {0.f, 0.f}, 1.f, (i == at || !at ? 1.f : 0.6f) * a);
     }
 
-    if (!home) return;
-    const std::array<int, 2> tabs = pebbleTabs();
-    for (int key = 0; key < 2; ++key) { // ZL and ZR
-        const float kx = key ? 332.f : 50.f;
-        r.drawRoundedRect({kx, 12.f, 38.f, 20.f}, nxui::Color(0.45f, 0.47f, 0.52f, 0.9f * a), 6.f);
-        const std::string cap = key ? "ZR" : "ZL";
-        textMid(r, m_fPill, cap, kx + 19.f - measured(m_fPill, cap).x * 0.4f, 22.f, white, 0.8f);
+
+    drawClassicBattery(r, {1210.f, 11.f, 46.f, 22.f}, a);
+    float x = 1198.f;
+    if (m_settings.batteryPct) {
+        x -= measured(m_fPill, m_battery).x;
+        textMid(r, m_fPill, m_battery, x, 22.f, white);
+        x -= 16.f;
     }
-    for (int i = 0; i < 2; ++i) {
-        const int page = tabs[(size_t)i];
-        if (page < 0) continue;
-        const nxui::Rect tab{i ? 212.f : 96.f, 6.f, 112.f, 32.f};
-        if (page == m_page) r.drawRoundedRect(tab, nxui::Color(0.2f, 0.36f, 0.6f, 0.95f * a), 16.f);
-        const std::string name = page == kHomebrew ? std::string("Library") : fit(m_fPill, pageName(page), 100.f);
-        textMid(r, m_fPill, name, tab.x + (tab.width - measured(m_fPill, name).x) * 0.5f, 22.f,
-                nxui::Color(1.f, 1.f, 1.f, (page == m_page ? 1.f : 0.65f) * a));
-    }
-    for (int which : {kTopMusic, kTopGear}) {
-        const float cx = topX(which);
-        icon(r, which == kTopMusic ? "music" : "gear", cx, 22.f, 25.f, white);
-        if (m_zone == Zone::Top && m_topSel == which)
-            r.drawRoundedRectOutline({cx - 20.f, 2.f, 40.f, 40.f}, nxui::Color(0.55f, 0.9f, 1.f, a), 20.f, 2.5f);
-    }
+    textMid(r, m_fPill, m_clock, x - measured(m_fPill, m_clock).x, 22.f, white);
 }
 
 // ---------------------------------------------------------------- moving around
@@ -685,7 +713,7 @@ void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, bool home, int co
 // first screen's top row: music and settings.
 void CardsActivity::pebbleNavigate(int move, bool up, bool down, bool a, bool b) {
     const int count = static_cast<int>(games().size());
-    if (m_zone == Zone::Bottom) m_zone = Zone::Cards;
+    if (m_zone == Zone::Bottom || (classicBar() && m_zone == Zone::Top)) m_zone = Zone::Cards;
     if (m_zone == Zone::Top) {
         if (m_topSel != kTopMusic && m_topSel != kTopGear) m_topSel = kTopGear;
         if (move) {
@@ -702,6 +730,10 @@ void CardsActivity::pebbleNavigate(int move, bool up, bool down, bool a, bool b)
         return;
     }
     auto toTop = [this]() {
+        if (classicBar()) { // no buttons up there: straight to Settings
+            openSettings();
+            return;
+        }
         m_zone = Zone::Top;
         m_topSel = kTopGear;
         m_audio.play("navigation");
@@ -748,6 +780,7 @@ bool CardsActivity::pebbleTouch(float x, float y) {
         }
     }
     if (y > 95.f) return false; // the games: as every style
+    if (classicBar()) return true;
     if (x >= 40.f && x <= 380.f) {
         if (x < 94.f) switchPage(-1);
         else if (x > 326.f) switchPage(1);

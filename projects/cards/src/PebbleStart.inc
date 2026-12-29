@@ -122,6 +122,9 @@ void CardsActivity::startForget(const std::string& key) {
         startHomeAgain();
         if (!count) { // the last one: HOME comes back to life
             m_returnAt = m_time;
+            // Random: any of the five, never the same one twice running.
+            m_returnKind = m_settings.returnAnim ? m_settings.returnAnim
+                : 1 + (m_returnKind + static_cast<int>(armGetSystemTick() % 4)) % 5;
             m_bodies.clear();
         }
     } else { // it slides in from the side it was waiting on
@@ -637,7 +640,7 @@ void CardsActivity::drawStartScreens(nxui::Renderer& r) {
     // The bar.
     const float bar = clamp01(opening ? u * 3.f : m_startPos * 1.6f);
     if (classicBar()) {
-        drawClassicBar(r, bar, false, m_settings.recentsTab ? count : 0, m_startAt);
+        drawClassicBar(r, bar, m_settings.recentsTab ? count : 0, m_startAt);
         return;
     }
     // Pebble's: the time far left, the battery far right, its nub towards the number.

@@ -4922,6 +4922,12 @@ void CardsActivity::openOptions() {
         items.back().glyph = "power";
     }
 #endif
+    if (classicBar()) { // the Classic bar has no buttons for these
+        items.push_back(action("Settings", [this]() { openSettings(); }));
+        items.back().glyph = "gear";
+        items.push_back(action("Music", [this]() { openMusic(); }));
+        items.back().glyph = "music";
+    }
     const size_t head = items.size(); // (Pictures and Organize go here)
     organize.push_back(action("Move", [this]() { startMove(); }));
     organize.back().glyph = "arrows";
@@ -8862,8 +8868,8 @@ void CardsActivity::buildSettings() {
             [this, save](int) {
                 m_settings.classicBar = !m_settings.classicBar;
                 save();
-            }, "Classic: a black bar with the home icon, open apps, categories, music and settings"));
-        peb.rows.push_back(flag("Battery percentage", &cards::Settings::batteryPct, "Pebble bar: the number beside the battery"));
+            }, "Classic: a black bar with the home icon, open apps, the time and battery"));
+        peb.rows.push_back(flag("Battery percentage", &cards::Settings::batteryPct, "The number beside the battery"));
         peb.rows.push_back(flag("Free space in the bar", &cards::Settings::showFree, "Pebble bar, on HOME"));
         peb.rows.push_back(flag("Temperature in the bar", &cards::Settings::showTemp, "Pebble bar, on HOME"));
         peb.rows.push_back(head("HOME"));
@@ -8876,6 +8882,11 @@ void CardsActivity::buildSettings() {
                 return std::string(kNames[std::clamp(m_settings.recentsHint, 0, 2)]);
             }, [this, save](int d) { m_settings.recentsHint = (m_settings.recentsHint + d + 3) % 3; save(); },
             "How HOME shows there are recent games"));
+        peb.rows.push_back(choice("Closing the last page", [this]() {
+                static const char* const kNames[] = {"Random", "Drop", "Rise", "Fly in", "Swirl", "Pop"};
+                return std::string(kNames[std::clamp(m_settings.returnAnim, 0, 5)]);
+            }, [this, save](int d) { m_settings.returnAnim = (m_settings.returnAnim + d + 6) % 6; save(); },
+            "How the pebbles come back to HOME"));
         peb.rows.push_back(head("Start screen"));
         peb.rows.push_back(flag("Start screen", &cards::Settings::startScreen, "A page with a Start button before a game opens"));
         peb.rows.push_back(flag("Game art on the page", &cards::Settings::startArt, "Off: Pebble's own picture on the page you peel"));
