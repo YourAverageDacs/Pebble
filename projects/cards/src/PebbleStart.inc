@@ -64,7 +64,7 @@ void CardsActivity::startFocus() {
     m_page = page;
     m_sels[page] = index;
     m_scroll = static_cast<float>(index);
-    m_screen = index / kPebbleScreen;
+    m_screen = index / perScreen();
     m_screenPos = static_cast<float>(m_screen);
     m_chosen = index;
     m_chosenPage = page;
@@ -81,7 +81,7 @@ void CardsActivity::startHomeAgain() {
     if (index >= 0) m_sels[m_page] = index;
     m_sels[m_page] = std::clamp(m_sels[m_page], 0, std::max(0, static_cast<int>(list.size()) - 1));
     m_scroll = static_cast<float>(sel());
-    m_screen = games().empty() ? 0 : sel() / kPebbleScreen;
+    m_screen = games().empty() ? 0 : sel() / perScreen();
     m_screenPos = static_cast<float>(m_screen);
     m_chosen = sel();
     m_chosenPage = m_page;
@@ -246,9 +246,9 @@ void CardsActivity::updateStartInput(float dt) {
         }
         if (std::abs(dx) < 24.f && std::abs(dy) < 24.f) {
             const float first = 640.f - kDotStep * static_cast<float>(count) * 0.5f; // the home icon
-            if (classicBar() && x > 1204.f && y < 58.f) { // the user bubble
+            if (classicBar() && x > 1192.f && y < 62.f) { // the user bubble
                 if (m_settings.rumble) m_rumble.tap();
-                openUsers();
+                openUserPage();
             } else if (y < 50.f) {
                 if (x > first - 24.f && x < first + kDotStep * (count + 0.5f))
                     goStart(static_cast<int>(std::lround((x - first) / kDotStep)));
@@ -330,8 +330,8 @@ void CardsActivity::startLaunch() {
 bool CardsActivity::startRowEnd() {
     const auto& list = pageGames(m_page);
     if (list.empty()) return true;
-    const int at = m_sels[m_page], slot = at % kPebbleScreen;
-    return slot == 4 || slot == 8 || slot == 13 || at == static_cast<int>(list.size()) - 1;
+    const int at = m_sels[m_page], slot = at % perScreen();
+    return slot == rowStart(rowOf(slot)) + rowLength(rowOf(slot)) - 1 || at == static_cast<int>(list.size()) - 1;
 }
 
 // ---------------------------------------------------------------- pictures
@@ -361,10 +361,10 @@ void CardsActivity::startWantArt() {
     }
     const auto& page = games();
     const int count = static_cast<int>(page.size());
-    const int screen = count ? std::clamp(sel(), 0, count - 1) / kPebbleScreen : 0;
+    const int screen = count ? std::clamp(sel(), 0, count - 1) / perScreen() : 0;
     for (int d : {0, 1, -1}) {
-        const int first = (screen + d) * kPebbleScreen;
-        for (int i = std::max(0, first); i < std::min(count, first + kPebbleScreen); ++i) add(page[(size_t)i], kCard);
+        const int first = (screen + d) * perScreen();
+        for (int i = std::max(0, first); i < std::min(count, first + perScreen()); ++i) add(page[(size_t)i], kCard);
     }
     if (jobs.empty()) return;
     {

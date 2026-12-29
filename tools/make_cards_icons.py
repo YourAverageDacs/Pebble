@@ -413,6 +413,16 @@ def sys_friends():
     return im
 
 
+def sys_users():
+    im, d = disc()
+    b = (45, 125, 230)
+    d.ellipse([u(96), u(58), u(160), u(122)], fill=b)
+    d.chord([u(66), u(132), u(190), u(250)], 180, 360, fill=b)
+    for x in (42, 172):  # one on each side
+        d.ellipse([u(x), u(92), u(x + 42), u(134)], fill=(130, 180, 245))
+    return im
+
+
 def sys_browser():
     im, d = disc()
     t = (30, 160, 190)
@@ -583,6 +593,6 @@ if __name__ == "__main__":
         save(fn(), name)
     for name, fn in [("eshop", sys_eshop), ("nso", sys_nso), ("album", sys_album), ("mii", sys_mii),
                      ("friends", sys_friends), ("controllers", sys_controllers), ("browser", sys_browser),
-                     ("settings", sys_settings)]:
+                     ("settings", sys_settings), ("users", sys_users)]:
         save_tile(fn(), name)
     app_icon()

@@ -56,6 +56,7 @@
 
 namespace cards {
 namespace {
+int perScreen(); // bubbles to a screen, by Grid Layout (PebbleHome.inc)
 
 // The layout: the reference screenshot (2000x920) on 1280x720. Sizes follow
 // its height (x0.78), positions its width (x0.64).
@@ -1035,6 +1036,7 @@ bool CardsActivity::onCreate() {
     }
     syncHomebrewFlag();
     syncPopupsFlag();
+    if (m_atBoot && !m_wakeStart && !g_safeStart && pebble()) openSelect(); // (under the lock screen, if on)
 #endif
     const std::uint64_t tEnd = armGetSystemTick();
     char line[200];
@@ -1141,6 +1143,7 @@ void CardsActivity::onDestroy() {
     if (m_storageJob.valid()) m_storageJob.wait();
     if (m_storageReadJob.valid()) m_storageReadJob.wait();
     if (m_statsJob.valid()) m_statsJob.wait();
+    if (m_peopleJob.valid()) m_peopleJob.wait();
     if (m_achJob.valid()) m_achJob.wait();
     if (m_searchJob.valid()) m_searchJob.wait();
     if (m_galleryJob.valid()) m_galleryJob.wait();
@@ -1218,6 +1221,7 @@ bool CardsActivity::wantsFullRate() const {
     const float target = static_cast<float>(m_sels[m_page]);
     if (m_scroll != target) return true;
     if (m_locked && (pebble() || m_lockIn < 1.f || m_unlockT >= 0.f)) return true;
+    if ((m_selectOpen || m_userOpen) && m_settings.motion) return true;
     if (m_introOpen && m_introIn < 1.f) return true;
     if (m_dotsOpen && steam()) return true; // (the list glides)
     if ((m_gamePageOpen && m_gamePageIn < 1.f) || m_askPlayOpen || (m_moreOpen && m_moreIn < 1.f)) return true;
@@ -1669,7 +1673,7 @@ bool CardsActivity::reserveArtwork(std::uint64_t bytes) {
         const Game* chosen = current();
         for (auto it = m_art.begin(); it != m_art.end(); ++it) {
             const auto id = it->first;
-            if ((chosen && chosen->id == id) || (m_locked && id == m_lockGameId) || id == m_bgId || id == m_bgPrevId ||
+            if ((chosen && chosen->id == id) || (m_locked && id == m_lockGameId) || (m_userOpen && id == m_userArtId) || id == m_bgId || id == m_bgPrevId ||
                 (!it->second.card && !it->second.bg && !it->second.icon)) continue;
             if (victim == m_art.end() || it->second.lastAccess < victim->second.lastAccess)
                 victim = it;
@@ -1733,7 +1737,7 @@ void CardsActivity::wantArt() {
             auto found = std::find_if(page.begin(), page.end(), [&](const Game& g) { return g.id == it->game.id; });
             const int distance = found == page.end() ? 10000 : std::abs(static_cast<int>(found - page.begin()) - s);
             const int radius = it->what == kCard ? 12 : 2;
-            if (it->what != kLaunch && !(m_locked && it->game.id == m_lockGameId) && distance > radius) {
+            if (it->what != kLaunch && !(m_locked && it->game.id == m_lockGameId) && !(m_userOpen && it->game.id == m_userArtId) && distance > radius) {
                 auto& a = m_art[it->game.id];
                 (it->what == kBackground ? a.bgAsked : it->what == kIcon ? a.iconAsked : a.cardAsked) = false;
                 it = m_jobs.erase(it);
@@ -2069,7 +2073,7 @@ void CardsActivity::goToPage(int page, int dir) {
     m_pageDir = dir > 0 ? 1 : -1;
     m_pageIn = m_settings.motion ? 0.f : 1.f;
     // Pebble: the next page rises from below, the one before comes down from above.
-    m_screen = games().empty() ? 0 : sel() / kPebbleScreen;
+    m_screen = games().empty() ? 0 : sel() / perScreen();
     m_screenPos = static_cast<float>(m_screen) - (m_settings.motion ? static_cast<float>(m_pageDir) : 0.f);
     m_scrollFrom = m_screenPos;
     m_scrollAt = m_time;
@@ -3297,6 +3301,10 @@ void CardsActivity::openNintendo(const Game& g) {
     }
     if (a == "grid") { // the grid view's card (Settings > Home > Grid card)
         openGrid();
+        return;
+    }
+    if (a == "users") {
+        openUserPage();
         return;
     }
     if (a == "music") { // (the Classic bar's Music, on the Nintendo page)
@@ -4873,6 +4881,15 @@ void CardsActivity::handleHome() {
         return;
     }
     if (m_leaving) return;
+    if (m_selectOpen) return; // (someone has to be chosen)
+    if (m_userOpen) {
+        m_userOpen = false;
+        m_picker = 0;
+        m_placing = false;
+        closePopup();
+        m_audio.play("hide_modal");
+        return;
+    }
     if (closeEverything()) {
         m_audio.play("hide_modal");
         return;
@@ -8866,6 +8883,10 @@ void CardsActivity::buildSettings() {
             return toggle(name, [this, field]() { return m_settings.*field; },
                           [this, save, field]() { m_settings.*field = !(m_settings.*field); save(); }, detail);
         };
+        peb.rows.push_back(head("HOME layout"));
+        peb.rows.push_back(choice("Grid Layout", [this]() { return std::string(m_settings.gridLayout ? "Classic" : "Pebble"); },
+            [this, save](int) { m_settings.gridLayout = m_settings.gridLayout ? 0 : 1; save(); },
+            "Classic: larger bubbles in rows of 3, 4 and 3, with no titles"));
         peb.rows.push_back(head("Status bar"));
         peb.rows.push_back(choice("Status bar style", [this]() { return std::string(m_settings.classicBar ? "Classic" : "Pebble"); },
             [this, save](int) {
@@ -8876,9 +8897,11 @@ void CardsActivity::buildSettings() {
         peb.rows.push_back(flag("Free space in the bar", &cards::Settings::showFree, "Pebble bar, on HOME"));
         peb.rows.push_back(flag("Temperature in the bar", &cards::Settings::showTemp, "Pebble bar, on HOME"));
         peb.rows.push_back(head("Look and feel"));
-        peb.rows.push_back(choice("Settings and Music theme", [this]() { return std::string(m_settings.panelTheme ? "Aero" : "Dark frosted"); },
-            [this, save](int) { m_settings.panelTheme = m_settings.panelTheme ? 0 : 1; save(); },
-            "Aero: the same glassy water as Quick Settings' Aero"));
+        peb.rows.push_back(choice("Overall look", [this]() { return std::string(m_settings.panelTheme ? "Aero" : "Dark"); },
+            [this, save](int) {
+                m_settings.panelTheme = m_settings.quickTheme = m_settings.panelTheme ? 0 : 1;
+                save();
+            }, "Theme for Settings, Music and Quick Settings"));
         peb.rows.push_back(choice("Wobble effect", [this]() {
                 static const char* const kNames[] = {"Off", "Low", "Medium", "High"};
                 return std::string(kNames[std::clamp(m_settings.wobble, 0, 3)]);
@@ -8946,7 +8969,7 @@ void CardsActivity::buildSettings() {
         [this, save]() { m_settings.buttonL = !m_settings.buttonL; save(); }, "Off: pressing L does nothing"));
     quickTabs.rows.push_back(toggle("R button: Quick Settings", [this]() { return m_settings.buttonR; },
         [this, save]() { m_settings.buttonR = !m_settings.buttonR; save(); }, "Off: pressing R does nothing"));
-    quickTabs.rows.push_back(choice("Quick Settings theme", [this]() { return std::string(m_settings.quickTheme ? "Aero" : "Default"); },
+    if (!pebble()) quickTabs.rows.push_back(choice("Quick Settings theme", [this]() { return std::string(m_settings.quickTheme ? "Aero" : "Default"); },
         [this, save](int) { m_settings.quickTheme = m_settings.quickTheme ? 0 : 1; save(); },
         "Aero: dark, glassy water"));
     if (pebble() && !m_sheet.empty() && m_sheet.back().name == "Pebble Settings") {
@@ -10965,6 +10988,7 @@ bool CardsActivity::updateSheet(float dt) {
 bool CardsActivity::handleTouch() {
     auto& in = app().input();
     if (m_pickOpen) return pickerTouch(); // (over Settings too)
+    if ((m_selectOpen || m_userOpen) && m_menu.empty()) return userTouch();
     if (m_profileOpen) { // the profile: its buttons; a tap beside it closes it
         if (in.touchUp()) {
             const float x = in.touchX(), y = in.touchY();
@@ -12220,6 +12244,7 @@ void CardsActivity::onUpdate(float dt) {
     perfMark("news");
     updatePairing(dt);
     perfMark("pairing");
+    if (m_selectOpen || m_userOpen) updatePeople();
     // HomeNX's screens have the buttons while they're open.
     if (m_textEntry && m_textEntry->isActive()) { // the keyboard: buttons and touch
         m_textEntry->handleTouch(app().input());
@@ -12381,6 +12406,14 @@ void CardsActivity::onUpdate(float dt) {
     }
     if (!m_menu.empty()) {
         updatePopup();
+        return;
+    }
+    if (m_selectOpen) {
+        updateSelect(dt);
+        return;
+    }
+    if (m_userOpen) {
+        updateUserPage(dt);
         return;
     }
     if (m_moreOpen) {
@@ -12595,6 +12628,8 @@ void CardsActivity::draw(nxui::Renderer& r) {
     drawMore(r);
     drawFit(r);
     drawSheet(r);
+    drawUserPage(r);
+    drawSelect(r);
     drawPopup(r); // (over Settings)
     drawTask(r);
     drawQuick(r);
@@ -12630,7 +12665,7 @@ void CardsActivity::draw(nxui::Renderer& r) {
 // ---------------------------------------------------------------- drawing
 
 void CardsActivity::drawGameCard(nxui::Renderer& r, float alpha) {
-    if (!m_settings.showGameCardTitle()) return;
+    if (!m_settings.showGameCardTitle() || (pebble() && m_settings.gridLayout == 1)) return;
     std::string label;
     nxui::Color tone = kMuted;
     switch (m_gameCard.status) {
@@ -15185,7 +15220,7 @@ void CardsActivity::drawQuick(nxui::Renderer& r) {
     const float ring = 0.8f + 0.2f * std::sin(m_decoTime * 5.f);
     r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 0.30f * a));
     const nxui::Rect p = quickPanel((1.f - a) * 480.f);
-    const bool aero = m_settings.quickTheme == 1; // Frutiger Aero, dark: glassy water
+    const bool aero = (pebble() ? m_settings.panelTheme : m_settings.quickTheme) == 1; // Frutiger Aero, dark: glassy water
     // A glass bubble: its colour, light pooled at the foot, a shine on top, a bright rim.
     auto bubble = [&](const nxui::Vec2& c, float rad, const nxui::Color& body, float strength) {
         r.drawCircle(c, rad, body.withAlpha(body.a * strength), 36);

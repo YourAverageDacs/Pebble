@@ -9,8 +9,21 @@ constexpr float kPebbleSize = 134.f;
 constexpr float kDotStep = 26.f;           // between the open-screen dots
 constexpr float kPebbleScreenStep = 560.f; // how far one screenful scrolls
 
-// Where a bubble sits on its screen: rows of 5, 4, 5.
+// Pebble Settings > Grid Layout: false "Pebble" (rows of 5, 4, 5), true "Classic" (3, 4, 3, larger).
+bool g_classicGrid = false;
+int perScreen() { return g_classicGrid ? 10 : 14; } // (14: kPebbleScreen)
+int rowLength(int row) { return g_classicGrid ? (row == 1 ? 4 : 3) : (row == 1 ? 4 : 5); }
+int rowStart(int row) { return row == 0 ? 0 : row == 1 ? rowLength(0) : rowLength(0) + rowLength(1); }
+int rowOf(int slot) { return slot < rowStart(1) ? 0 : slot < rowStart(2) ? 1 : 2; }
+float pebbleSize() { return g_classicGrid ? 180.f : kPebbleSize; }
+
+// Where a bubble sits on its screen.
 nxui::Vec2 pebbleSpot(int slot) {
+    if (g_classicGrid) {
+        const int row = rowOf(slot);
+        const float at = static_cast<float>(slot - rowStart(row));
+        return {(row == 1 ? 150.f : 320.f) + (row == 1 ? 326.67f : 320.f) * at, 164.f + 210.f * static_cast<float>(row)};
+    }
     if (slot < 5) return {228.f + 206.f * static_cast<float>(slot), 237.f};
     if (slot < 9) return {331.f + 206.f * static_cast<float>(slot - 5), 394.f};
     return {228.f + 206.f * static_cast<float>(slot - 9), 550.f};
@@ -82,6 +95,13 @@ bool CardsActivity::pebbleMoving() const {
 // The screenful springs up or down to the one holding the chosen game.
 void CardsActivity::updatePebble(float dt) {
     m_smallCards = pebble();
+    const bool classicGrid = pebble() && m_settings.gridLayout == 1;
+    if (classicGrid != g_classicGrid) {
+        g_classicGrid = classicGrid;
+        m_screen = games().empty() ? 0 : sel() / perScreen();
+        m_screenPos = static_cast<float>(m_screen);
+        m_bodyPage = -1;
+    }
     syncMusicCard();
     app().setFrameCap(pebble() ? m_settings.frameRate : 0);
     m_rumble.update(dt);
@@ -99,7 +119,7 @@ void CardsActivity::updatePebble(float dt) {
         makeOrbTextures();
     }
     if (!m_settings.startArt && !m_suede) makeSuede();
-    const int want = games().empty() ? 0 : sel() / kPebbleScreen;
+    const int want = games().empty() ? 0 : sel() / perScreen();
     if (want != m_screen) {
         m_screen = want;
         m_scrollFrom = m_screenPos;
@@ -111,8 +131,8 @@ void CardsActivity::updatePebble(float dt) {
         m_chosenAt = m_time;
     }
     // The cursor glides to the chosen one.
-    const nxui::Vec2 to = pebbleSpot((games().empty() ? 0 : sel()) % kPebbleScreen);
-    if (!m_settings.motion || std::hypot(to.x - m_ringAt.x, to.y - m_ringAt.y) > 440.f) m_ringAt = to;
+    const nxui::Vec2 to = pebbleSpot((games().empty() ? 0 : sel()) % perScreen());
+    if (!m_settings.motion || std::hypot(to.x - m_ringAt.x, to.y - m_ringAt.y) > 480.f) m_ringAt = to;
     else {
         const float k = 1.f - std::exp(-24.f * dt);
         m_ringAt = {m_ringAt.x + (to.x - m_ringAt.x) * k, m_ringAt.y + (to.y - m_ringAt.y) * k};
@@ -124,8 +144,8 @@ void CardsActivity::updatePebble(float dt) {
 
 // When each one sets off, by the way back chosen.
 float CardsActivity::pebbleReturnDelay(int index) const {
-    const int slot = index % kPebbleScreen;
-    const float row = slot < 5 ? 0.f : slot < 9 ? 1.f : 2.f;
+    const int slot = index % perScreen();
+    const float row = static_cast<float>(rowOf(slot));
     const float jitter = 0.09f * pebbleSeed(index, 4.3f);
     const nxui::Vec2 spot = pebbleSpot(slot);
     switch (m_returnKind) {
@@ -182,15 +202,15 @@ void CardsActivity::updatePebbleBodies(float dt) {
     const int chosen = m_zone == Zone::Top ? -1 : std::clamp(sel(), 0, count - 1);
     if (chosen != m_bodyChosen) {
         if (chosen >= 0 && m_bodyChosen >= 0 && m_bodyChosen < count) {
-            const nxui::Vec2 to = pebbleSpot(chosen % kPebbleScreen), from = pebbleSpot(m_bodyChosen % kPebbleScreen);
+            const nxui::Vec2 to = pebbleSpot(chosen % perScreen()), from = pebbleSpot(m_bodyChosen % perScreen());
             const float len = std::max(1.f, std::hypot(to.x - from.x, to.y - from.y));
             const float dx = (to.x - from.x) / len, dy = (to.y - from.y) / len;
             kickPebble(chosen, dx * 90.f, dy * 90.f - 40.f, dx * 3.4f, -dy * 3.4f + 1.2f);
             for (int i = 0; i < count; ++i) {
-                if (i == chosen || i / kPebbleScreen != chosen / kPebbleScreen) continue;
-                const nxui::Vec2 at = pebbleSpot(i % kPebbleScreen);
+                if (i == chosen || i / perScreen() != chosen / perScreen()) continue;
+                const nxui::Vec2 at = pebbleSpot(i % perScreen());
                 const float d = std::hypot(at.x - to.x, at.y - to.y);
-                if (d < 240.f)
+                if (d < (g_classicGrid ? 340.f : 240.f))
                     kickPebble(i, (at.x - to.x) / d * 55.f, (at.y - to.y) / d * 55.f,
                                (at.x - to.x) / d * 1.1f, -(at.y - to.y) / d * 1.1f);
             }
@@ -373,7 +393,7 @@ void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& 
     // screenfuls are on the move (the renderer has a fixed room for points).
     const bool returning = pebbleReturning();
     const bool busy = returning || m_dragging || m_time - m_scrollAt < 0.8f;
-    const int around = rx > 100.f && !returning ? 48 : rx < 30.f ? 18 : busy ? 22 : 28;
+    const int around = rx > 100.f && !returning ? 48 : rx < 30.f ? 18 : busy ? 22 : rx > 80.f ? 40 : 28;
     const int rings = rx < 30.f ? 2 : busy && (returning || rx <= 100.f) ? 2 : 3;
     constexpr float kDome = 0.38f;
     struct Point { nxui::Vec2 p; float x, y, bulge, light; };
@@ -455,21 +475,21 @@ void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& 
 
 // Where game `index` is now; fade: it dims as it scrolls out from under the title or off the bottom.
 bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen, float* fade) {
-    const int screen = index / kPebbleScreen, slot = index % kPebbleScreen;
+    const int screen = index / perScreen(), slot = index % perScreen();
     nxui::Vec2 mid = pebbleSpot(slot);
     // Each one follows the scroll in its own time: left to right, leading row first.
     float away = static_cast<float>(screen) - m_screenPos;
     const float since = m_time - m_scrollAt;
     if (m_settings.motion && !m_dragging && since < 0.8f) {
         const float target = static_cast<float>(m_screen), move = m_scrollFrom - target;
-        const float row = slot < 5 ? 0.f : slot < 9 ? 1.f : 2.f;
+        const float row = static_cast<float>(rowOf(slot));
         const float delay = 0.022f * (move < 0.f ? row : 2.f - row) + 0.045f * pebbleSeed(index, 5.1f);
         const float pos = target + move * pebbleSpring(since - delay);
         away = static_cast<float>(screen) - pos;
     }
     if (std::abs(away) >= 1.1f) return false;
     mid.y += away * kPebbleScreenStep;
-    const float shown = clamp01((mid.y - 150.f) / 65.f) * clamp01((720.f - mid.y) / 90.f);
+    const float shown = clamp01((mid.y - (g_classicGrid ? 70.f : 150.f)) / 65.f) * clamp01((720.f - mid.y) / 90.f);
     if (shown <= 0.01f) return false;
     if (fade) *fade = shown;
     chosen = m_zone != Zone::Top && index == sel() ? 1.f : 0.f;
@@ -478,7 +498,7 @@ bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen, float
         mid.x += m_bodies[(size_t)index].x;
         mid.y += m_bodies[(size_t)index].y;
     }
-    float size = kPebbleSize * (chosen > 0.f ? 1.07f : 1.f);
+    float size = pebbleSize() * (chosen > 0.f ? 1.07f : 1.f);
     if (pebbleReturning()) { // back after the last page was peeled; left goes from 1 to 0 with a bounce
         const float since2 = m_time - m_returnAt - pebbleReturnDelay(index);
         const float left = pebbleSpring(since2 * 0.85f);
@@ -534,7 +554,7 @@ void CardsActivity::drawPebbles(nxui::Renderer& r) {
             if (i < static_cast<int>(m_bodies.size())) tilt = {m_bodies[(size_t)i].yaw, m_bodies[(size_t)i].pitch};
             drawOrb(r, g, mid, b.width * 0.5f, b.height * 0.5f, tilt, t > 0.f ? 1.1f : 1.f, a);
             if (t > 0.f && m_orbRing) { // the cursor: a blue ring of light
-                const nxui::Vec2 spot = pebbleSpot(i % kPebbleScreen);
+                const nxui::Vec2 spot = pebbleSpot(i % perScreen());
                 const float pulse = m_settings.motion ? std::sin(m_decoTime * 4.2f) : 0.f;
                 const float rx = b.width * 0.5f * (1.14f + 0.02f * pulse), ry = b.height * 0.5f * (1.14f + 0.02f * pulse);
                 const nxui::Vec2 at{mid.x + m_ringAt.x - spot.x, mid.y + m_ringAt.y - spot.y};
@@ -556,6 +576,7 @@ void CardsActivity::drawPebbleTitle(nxui::Renderer& r, float a) {
     if (pebbleReturning()) a *= easeOut((m_time - m_returnAt - 0.3f) / 0.5f);
     if (a <= 0.01f || !g) return;
     drawRecentHint(r, a);
+    if (g_classicGrid) return; // just the bubbles
     const std::string title = fit(m_fTitle, g->name, 860.f);
     textMid(r, m_fTitle, title, 49.f + slide, 113.f, nxui::Color(0.f, 0.05f, 0.1f, 0.5f * a));
     textMid(r, m_fTitle, title, 48.f + slide, 111.f, nxui::Color(1.f, 1.f, 1.f, a));
@@ -733,8 +754,8 @@ void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, int count, int at
     }
 
 
-    drawClassicBattery(r, {1150.f, 11.f, 46.f, 22.f}, a);
-    float x = 1138.f;
+    drawClassicBattery(r, {1134.f, 11.f, 46.f, 22.f}, a);
+    float x = 1122.f;
     if (m_settings.batteryPct) {
         x -= measured(m_fPill, m_battery).x;
         textMid(r, m_fPill, m_battery, x, 22.f, white);
@@ -742,16 +763,17 @@ void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, int count, int at
     }
     textMid(r, m_fPill, m_clock, x - measured(m_fPill, m_clock).x, 22.f, white);
 
-    // Who's playing, in a bubble a little bigger than the bar: tap it to change.
-    const nxui::Rect ball{1214.f, 2.f, 56.f, 56.f};
-    r.drawRoundedRect({ball.x, ball.y + 3.f, ball.width, ball.height}, nxui::Color(0.f, 0.02f, 0.08f, 0.45f * a), 28.f);
-    r.drawRoundedRect(ball, nxui::Color(0.22f, 0.42f, 0.66f, a), 28.f);
-    const nxui::Rect face{ball.x + 4.f, ball.y + 4.f, 48.f, 48.f};
-    if (m_avatar && m_avatar->valid()) r.drawTextureRounded(m_avatar.get(), face, 24.f, kWhite.withAlpha(a));
-    else icon(r, "friends", ball.x + 28.f, ball.y + 28.f, 32.f, white);
+    // Who's playing: a big bubble hanging from the top corner, their photo in it.
+    const nxui::Vec2 mid{1238.f, 16.f};
+    const nxui::Rect ball{mid.x - 44.f, mid.y - 44.f, 88.f, 88.f};
+    r.drawCircle({mid.x, mid.y + 3.f}, 45.f, nxui::Color(0.f, 0.02f, 0.08f, 0.45f * a), 48);
+    r.drawCircle(mid, 44.f, nxui::Color(0.25f, 0.47f, 0.74f, a), 48);
+    const nxui::Rect face{mid.x - 27.f, 3.f, 54.f, 54.f};
+    if (m_avatar && m_avatar->valid()) r.drawTextureRounded(m_avatar.get(), face, 27.f, kWhite.withAlpha(a));
+    else icon(r, "friends", mid.x, 30.f, 32.f, white);
     if (m_orbGloss) r.drawTexture(m_orbGloss.get(), ball, kWhite.withAlpha(0.8f * a));
     if (m_zone == Zone::Top && m_startAt == 0)
-        r.drawRoundedRectOutline({ball.x - 3.f, ball.y - 3.f, 62.f, 62.f}, nxui::Color(0.55f, 0.9f, 1.f, a), 31.f, 3.f);
+        r.drawRoundedRectOutline({ball.x - 3.f, ball.y - 3.f, 94.f, 94.f}, nxui::Color(0.55f, 0.9f, 1.f, a), 47.f, 3.f);
 }
 
 // ---------------------------------------------------------------- moving around
@@ -767,7 +789,7 @@ void CardsActivity::pebbleNavigate(int move, bool up, bool down, bool a, bool b)
             m_audio.play("navigation");
         } else if (a) {
             if (m_settings.rumble) m_rumble.tap();
-            openUsers();
+            openUserPage();
         }
         return;
     }
@@ -795,18 +817,18 @@ void CardsActivity::pebbleNavigate(int move, bool up, bool down, bool a, bool b)
         if (up) toTop();
         return;
     }
-    const int from = sel(), slot = from % kPebbleScreen, base = from - slot;
+    const int per = perScreen(), from = sel(), slot = from % per, base = from - slot, row = rowOf(slot);
+    const int at = slot - rowStart(row);
     int to = from;
     if (move) {
         to = from + move;
     } else if (down) {
-        const int lastInRow = base + (slot < 5 ? 4 : slot < 9 ? 8 : 13);
-        to = slot < 5 ? base + 5 + std::min(slot, 3) : slot < 9 ? base + 9 + (slot - 5) : base + kPebbleScreen + (slot - 9);
+        const int lastInRow = base + rowStart(row) + rowLength(row) - 1;
+        to = row < 2 ? base + rowStart(row + 1) + std::min(at, rowLength(row + 1) - 1) : base + per + at;
         if (to >= count) to = count - 1 > lastInRow ? count - 1 : from;
     } else if (up) {
-        if (slot >= 9) to = base + 5 + std::min(slot - 9, 3);
-        else if (slot >= 5) to = base + slot - 5;
-        else if (base > 0) to = base - kPebbleScreen + 9 + slot;
+        if (row > 0) to = base + rowStart(row - 1) + std::min(at, rowLength(row - 1) - 1);
+        else if (base > 0) to = base - per + rowStart(2) + std::min(at, rowLength(2) - 1);
         else return toTop();
     }
     to = std::clamp(to, 0, count - 1);
@@ -825,9 +847,9 @@ bool CardsActivity::pebbleTouch(float x, float y) {
         goStart(1);
         return true;
     }
-    if (classicBar() && x > 1204.f && y < 64.f) { // the user bubble
+    if (classicBar() && x > 1192.f && y < 62.f) { // the user bubble
         if (m_settings.rumble) m_rumble.tap();
-        openUsers();
+        openUserPage();
         return true;
     }
     if (classicBar() && y < 48.f) {
@@ -837,7 +859,7 @@ bool CardsActivity::pebbleTouch(float x, float y) {
             return true;
         }
     }
-    if (y > 95.f) return false; // the games: as every style
+    if (y > (g_classicGrid ? 68.f : 95.f)) return false; // the games: as every style
     if (classicBar()) return true;
     if (x >= 40.f && x <= 380.f) {
         if (x < 94.f) switchPage(-1);
@@ -860,7 +882,7 @@ bool CardsActivity::pebbleTouch(float x, float y) {
 // A finger drags the screenfuls up and down; letting go settles on one.
 void CardsActivity::pebbleDrag(float dy, bool released) {
     if (games().empty()) return;
-    const int last = (static_cast<int>(games().size()) - 1) / kPebbleScreen;
+    const int last = (static_cast<int>(games().size()) - 1) / perScreen();
     if (!released) {
         m_screenPos = std::clamp(static_cast<float>(m_screen) - dy / kPebbleScreenStep, -0.25f, static_cast<float>(last) + 0.25f);
         return;
@@ -870,7 +892,7 @@ void CardsActivity::pebbleDrag(float dy, bool released) {
     m_scrollAt = m_time;
     if (to == m_screen) return;
     m_zone = Zone::Cards;
-    select(std::min(to * kPebbleScreen + sel() % kPebbleScreen, static_cast<int>(games().size()) - 1));
+    select(std::min(to * perScreen() + sel() % perScreen(), static_cast<int>(games().size()) - 1));
 }
 
 // Starting: the chosen one hops to the middle, flips over, and swells to fill the screen.
@@ -890,13 +912,17 @@ void CardsActivity::drawPebbleLaunch(nxui::Renderer& r) {
     if (black > 0.f) r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, black));
 }
 
-// With the Classic bar, Music is a card on the Nintendo page (beside Settings).
+// Cards Pebble adds to the Nintendo page: Users, and Music with the Classic bar (beside Settings).
 void CardsActivity::syncMusicCard() {
+    syncPebbleCard("users", "Users", "Profiles and achievements", pebble());
+    syncPebbleCard("music", "Music", "Songs and playlists", classicBar());
+}
+
+void CardsActivity::syncPebbleCard(const char* id, const char* title, const char* about, bool want) {
     auto& page = m_pages[kNintendo];
     if (page.empty()) return; // (not read yet)
-    const auto it = std::find_if(page.begin(), page.end(), [](const Game& g) { return g.action == "music"; });
-    const bool want = classicBar();
-    if (want) { // Settings is only there now: that page can't stay hidden
+    const auto it = std::find_if(page.begin(), page.end(), [](const Game& g) { return g.action == id; });
+    if (want && std::string(id) == "music") { // Settings is only there now: that page can't stay hidden
         auto& hidden = m_settings.hiddenPages;
         const auto gone = std::remove(hidden.begin(), hidden.end(), static_cast<int>(kNintendo));
         if (gone != hidden.end()) {
@@ -909,9 +935,9 @@ void CardsActivity::syncMusicCard() {
         LibraryEdit edit(*this);
         if (want) {
             Game g;
-            g.action = "music";
-            g.name = "Music";
-            g.author = "Songs and playlists";
+            g.action = id;
+            g.name = title;
+            g.author = about;
             g.homebrew = true;
             g.id = 0xFE00000000000000ULL | (std::hash<std::string>{}(g.action) & 0x0000FFFFFFFFFFFFULL);
             g.order = static_cast<int>(page.size());
@@ -1035,6 +1061,7 @@ void CardsActivity::openSuedePicker() {
 
 #include "PebbleLock.inc"
 #include "PebbleStart.inc"
+#include "PebbleUsers.inc"
 
 // ---------------------------------------------------------------- live (GIF) wallpapers
 

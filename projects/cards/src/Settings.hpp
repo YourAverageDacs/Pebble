@@ -99,6 +99,7 @@ struct Settings {
     std::vector<std::string> recents; // newest first: a .nro's path, or a title's id
     bool startArt = true;       // Pebble: the start page shows the game's art (off: Pebble's own)
     bool classicBar = false;    // Pebble: the Classic status bar
+    int gridLayout = 0;         // Pebble's HOME grid: 0 Pebble (5, 4, 5), 1 Classic (3, 4, 3)
     bool batteryPct = true;     // Pebble: the percentage beside the battery
     bool startBarBlack = true;  // Pebble: the black bar behind the start page's status bar
     bool buttonL = true;        // Quick Tabs: L opens Discord
@@ -247,12 +248,15 @@ struct Settings {
             lockMusic = j.value("lockMusic", lockMusic);
             startArt = j.value("startArt", startArt);
             classicBar = j.value("classicBar", classicBar);
+            gridLayout = std::clamp(j.value("gridLayout", gridLayout), 0, 1);
             batteryPct = j.value("batteryPct", batteryPct);
             startBarBlack = j.value("startBarBlack", startBarBlack);
             buttonL = j.value("buttonL", buttonL);
             buttonR = j.value("buttonR", buttonR);
             quickTheme = std::clamp(j.value("quickTheme", quickTheme), 0, 1);
             panelTheme = std::clamp(j.value("panelTheme", panelTheme), 0, 1);
+            // (Overall look: once two settings; with Pebble, an Aero in either stays Aero)
+            if (style == 5 && !j.contains("gridLayout")) panelTheme = std::max(panelTheme, quickTheme);
             wobble = std::clamp(j.value("wobble", wobble), 0, 3);
             rumble = j.value("rumble", rumble);
             frameRate = j.value("frameRate", frameRate) == 30 ? 30 : 60;
@@ -304,6 +308,7 @@ struct Settings {
         j["hide"] = hide;
         j["startArt"] = startArt;
         j["classicBar"] = classicBar;
+        j["gridLayout"] = gridLayout;
         j["batteryPct"] = batteryPct;
         j["startBarBlack"] = startBarBlack;
         j["buttonL"] = buttonL;

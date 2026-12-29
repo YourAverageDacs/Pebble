@@ -494,7 +494,7 @@ bool CardsActivity::pebbleRevealing() const {
 void CardsActivity::pebbleReveal(int slot, nxui::Rect& card, float& alpha) const {
     const float since = (m_time - m_revealAt) * 1.45f;
     const nxui::Vec2 spot = pebbleSpot(slot);
-    const float column = clamp01((spot.x - 228.f) / 824.f); // left 0 .. right 1
+    const float column = clamp01((spot.x - (g_classicGrid ? 150.f : 228.f)) / (g_classicGrid ? 980.f : 824.f)); // left 0 .. right 1
     nxui::Vec2 mid{card.x + card.width * 0.5f, card.y + card.height * 0.5f};
     float w = card.width, h = card.height;
     switch (m_settings.unlockAnim) {
@@ -527,7 +527,7 @@ void CardsActivity::pebbleReveal(int slot, nxui::Rect& card, float& alpha) const
         break;
     }
     case 3: { // Burst: out of the middle of the screen
-        const float u = clamp01((since - 0.02f * static_cast<float>(slot % 5)) / 0.7f);
+        const float u = clamp01((since - 0.02f * static_cast<float>(slot - rowStart(rowOf(slot)))) / 0.7f);
         const float k = easeOutBack(u);
         mid = {640.f + (mid.x - 640.f) * k, 394.f + (mid.y - 394.f) * k};
         const float size = 0.15f + 0.85f * easeOut(u);
@@ -537,7 +537,7 @@ void CardsActivity::pebbleReveal(int slot, nxui::Rect& card, float& alpha) const
         break;
     }
     case 4: { // Flip: each turns to face you, left to right
-        const float u = clamp01((since - 0.45f * column - 0.04f * static_cast<float>(slot >= 5 && slot < 9)) / 0.6f);
+        const float u = clamp01((since - 0.45f * column - 0.04f * static_cast<float>(rowOf(slot) == 1)) / 0.6f);
         w *= std::abs(std::sin(kPi * 0.5f * easeOutBack(u)));
         h *= 1.f + 0.12f * std::sin(kPi * u);
         alpha = u > 0.f ? clamp01(u * 4.f) : 0.f;

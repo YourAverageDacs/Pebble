@@ -2,6 +2,7 @@
 #include "Audio.hpp"
 #include "Library.hpp"
 #include "PebbleRumble.hpp"
+#include "PebbleProfile.hpp"
 #include "VideoPlayer.hpp"
 #include "Mtp.hpp"
 #include "Settings.hpp"
@@ -755,6 +756,53 @@ private:
     bool m_sheetRebuild = false;                 // Style changed: the tabs are made again
     // Pebble: the Music card (Classic bar), rumble, Aero panels and the suede page.
     void syncMusicCard();
+    void syncPebbleCard(const char* id, const char* title, const char* about, bool want);
+    // Users (PebbleUsers.inc): the selection page and each user's page.
+    struct Person {
+        AccountUidLike uid;
+        std::string name;
+        std::vector<std::uint8_t> icon; // the account's picture (JPEG)
+        std::unique_ptr<nxui::Texture> pic;
+        profile::Data data;
+        std::vector<profile::GameStat> games;
+        std::uint64_t seconds = 0;
+        bool counted = false;
+    };
+    std::vector<Person> m_people;
+    std::map<std::string, std::vector<profile::GameStat>> m_playOf; // by user
+    std::future<std::vector<std::pair<std::string, std::vector<profile::GameStat>>>> m_peopleJob;
+    bool m_selectOpen = false, m_userOpen = false, m_placing = false;
+    int m_selectAt = 0, m_userTab = 0, m_userRow = 0, m_picker = 0, m_pickerAt = 0, m_stickerKind = 0, m_stickerSize = 80;
+    float m_selectIn = 0.f, m_selectScroll = 0.f, m_userIn = 0.f, m_userScroll = 0.f;
+    nxui::Vec2 m_stickerPos{640.f, 360.f};
+    std::unique_ptr<nxui::Texture> m_userBg;
+    std::string m_userBgFor;
+    std::uint64_t m_userArtId = 0;
+    int personAt(AccountUidLike uid) const;
+    void loadPeople();
+    void loadPhoto(Person& p);
+    void savePerson(const Person& p);
+    void takePeople();
+    void updatePeople();
+    void openSelect();
+    void selectPerson(int i);
+    void updateSelect(float dt);
+    void drawSelect(nxui::Renderer& r);
+    void drawFace(nxui::Renderer& r, const Person& p, nxui::Vec2 c, float rad, float a);
+    void openUserPage();
+    void updateUserPage(float dt);
+    void drawUserPage(nxui::Renderer& r);
+    bool userTouch();
+    std::vector<profile::Reward> rewardList(const Person& p, bool background) const;
+    profile::Reward worn(const Person& p, bool background) const;
+    const nxui::Texture* userPicture(const std::string& id);
+    nxui::Color userAccent(float a) const;
+    void drawMedal(nxui::Renderer& r, nxui::Vec2 c, float rad, int tier, float a);
+    void choosePhoto();
+    void importPictures();
+    void askDeleteUser();
+    void userSettingsRow(int row);
+    void userLookRow(int row, int dir);
     PebbleRumble m_rumble;
     bool m_aeroNow = false;                      // drawing an Aero panel: its cyan is the accent
     bool aeroPanels() const { return pebble() && m_settings.panelTheme == 1; }
