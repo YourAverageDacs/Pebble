@@ -104,6 +104,11 @@ struct Settings {
     bool buttonL = true;        // Quick Tabs: L opens Discord
     bool buttonR = true;        // Quick Tabs: R opens Quick Settings
     int quickTheme = 0;         // Quick Settings' look: 0 default, 1 Aero
+    int panelTheme = 0;         // Pebble: Settings' and Music's look: 0 dark frosted, 1 Aero
+    int wobble = 2;             // Pebble: how much the pebbles wobble: 0 off, 1 low, 2 medium, 3 high
+    bool rumble = false;        // Pebble: the controllers rumble on a tap and while peeling
+    int frameRate = 60;         // Pebble: 60 or 30 frames a second
+    std::string suedeColor;     // Pebble: the suede page without game art: "RRGGBB", "" = the game card's colour
     bool lockMusic = false;     // the menu's music keeps playing on the lock screen
     bool keepHomebrew = true;   // HOME leaves a homebrew app open to resume, as a game (off: HOME closes it)
     std::string hbPath, hbHost; // the homebrew app left open and the game it runs as (HOME only)
@@ -247,6 +252,11 @@ struct Settings {
             buttonL = j.value("buttonL", buttonL);
             buttonR = j.value("buttonR", buttonR);
             quickTheme = std::clamp(j.value("quickTheme", quickTheme), 0, 1);
+            panelTheme = std::clamp(j.value("panelTheme", panelTheme), 0, 1);
+            wobble = std::clamp(j.value("wobble", wobble), 0, 3);
+            rumble = j.value("rumble", rumble);
+            frameRate = j.value("frameRate", frameRate) == 30 ? 30 : 60;
+            suedeColor = j.value("suedeColor", suedeColor);
             keepHomebrew = j.value("keepHomebrew", keepHomebrew);
             hbPath = j.value("hbPath", hbPath);
             hbHost = j.value("hbHost", hbHost);
@@ -299,6 +309,11 @@ struct Settings {
         j["buttonL"] = buttonL;
         j["buttonR"] = buttonR;
         j["quickTheme"] = quickTheme;
+        j["panelTheme"] = panelTheme;
+        j["wobble"] = wobble;
+        j["rumble"] = rumble;
+        j["frameRate"] = frameRate;
+        j["suedeColor"] = suedeColor;
         j["fits"] = nlohmann::json::object();
         for (const auto& [key, f] : fits) j["fits"][key] = {f.zoom, f.x, f.y};
         j["folders"] = nlohmann::json::array();

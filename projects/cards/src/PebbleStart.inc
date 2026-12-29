@@ -216,6 +216,7 @@ void CardsActivity::updateStartScreens(float dt) {
     if (!m_startAt) return;
     if (!m_leaving && !m_locked) startFocus();
     peelSettle(m_startPeel, kStartPage, dt, m_settings.motion);
+    if (m_settings.rumble && (m_startPeel.drag || m_startPeel.open) && m_startPeel.q < 1.f) m_rumble.peel(m_startPeel.q, dt);
     if (m_startPeel.open && m_startPeel.q >= 1.f && m_menu.empty() && !m_optOpen && !m_leaving) startPeeled();
 }
 
@@ -245,7 +246,10 @@ void CardsActivity::updateStartInput(float dt) {
         }
         if (std::abs(dx) < 24.f && std::abs(dy) < 24.f) {
             const float first = 640.f - kDotStep * static_cast<float>(count) * 0.5f; // the home icon
-            if (y < 50.f) {
+            if (classicBar() && x > 1204.f && y < 58.f) { // the user bubble
+                if (m_settings.rumble) m_rumble.tap();
+                openUsers();
+            } else if (y < 50.f) {
                 if (x > first - 24.f && x < first + kDotStep * (count + 0.5f))
                     goStart(static_cast<int>(std::lround((x - first) / kDotStep)));
             } else if (x < kStartPage.x + 8.f) {
@@ -286,6 +290,7 @@ void CardsActivity::updateStartInput(float dt) {
 void CardsActivity::pebblePress() {
     const Game* g = current();
     if (!g) return;
+    if (m_settings.rumble) m_rumble.tap();
     if (!g->action.empty()) { // (CardsNX's own cards open straight away)
         play();
         return;
@@ -312,6 +317,7 @@ void CardsActivity::pebblePress() {
 void CardsActivity::startLaunch() {
     const Game* g = current();
     if (!g) return;
+    if (m_settings.rumble) m_rumble.tap();
     if (m_settings.recentsTab) {
         startRemember(Game(*g));
         m_startAt = 1;
@@ -466,7 +472,8 @@ void CardsActivity::drawStartPage(nxui::Renderer& r, const Game& g, float x0, co
     // A game's wide picture fills the page; an app's small icon washed over it looked empty.
     const bool wide = have && have->bg && have->bg->valid() && have->bg->width() >= 320;
     const nxui::Texture* art_ = wide && m_settings.startArt ? have->bg.get() : nullptr;
-    const nxui::Texture* back = m_settings.startArt ? art_ : m_pebbleWall && m_pebbleWall->valid() ? m_pebbleWall.get() : nullptr;
+    const bool suede = !m_settings.startArt;
+    const nxui::Texture* back = suede ? m_suede.get() : art_;
     auto fitted = fitOf(g.id, true);
     if (!m_settings.startArt) fitted = {1.f, 0.f, 0.f};
     nxui::Rect rect = kStartPage;
@@ -479,6 +486,11 @@ void CardsActivity::drawStartPage(nxui::Renderer& r, const Game& g, float x0, co
     PeelFace face{rect, kStartRadius, back, fitted.zoom, fitted.x, fitted.y};
     face.tone = nxui::Color(seed.r * 0.72f + 0.04f, seed.g * 0.72f + 0.06f, seed.b * 0.72f + 0.12f, 1.f);
     face.paper = nxui::Color(0.45f + 0.45f * seed.r, 0.48f + 0.45f * seed.g, 0.55f + 0.45f * seed.b, 1.f);
+    if (suede) { // dyed, its underside paler, as split leather is
+        const nxui::Color dye = suedeDye(seed);
+        face.dye = face.tone = dye;
+        face.paper = nxui::Color(0.35f + 0.55f * dye.r, 0.33f + 0.55f * dye.g, 0.3f + 0.55f * dye.b, 1.f);
+    }
     drawPeeled(r, face, peel, breathe, [&]() {
         const float a = 1.f - smoothstep(0.03f, 0.22f, q); // printed on the page: gone as it lifts
         if (a <= 0.01f) return;

@@ -513,7 +513,8 @@ nxui::Color sectionTint(const char* icon) {
     static const Tint kTints[] = {
         {"home", 0.20f, 0.56f, 1.00f}, {"gear", 0.69f, 0.32f, 0.87f},  {"moon", 0.35f, 0.34f, 0.84f},
         {"music", 1.00f, 0.27f, 0.36f}, {"wifi", 0.19f, 0.69f, 0.78f}, {"bluetooth", 0.00f, 0.48f, 1.00f},
-        {"power", 0.56f, 0.56f, 0.60f}, {"tag", 0.20f, 0.78f, 0.35f},  {"sort", 1.00f, 0.58f, 0.00f},
+        {"power", 0.56f, 0.56f, 0.60f}, {"tag", 0.20f, 0.78f, 0.35f},  {"sort", 0.52f, 0.83f, 0.58f},
+        {"pebble", 1.00f, 0.79f, 0.15f},
         {"download", 0.20f, 0.56f, 1.00f}, {"copy", 0.19f, 0.69f, 0.78f},
     };
     for (const Tint& t : kTints)
@@ -824,7 +825,7 @@ bool CardsActivity::onCreate() {
                                  "sun", "speaker", "prev", "next", "pause", "repeat", "shuffle", "playlist",
                                  "moon", "restart", "hekate", "download", "trash", "pad", "nextendo", "bluetooth", "trophy",
                                  "menu", "cube", "store", "playc", "folder", "photo", "check", "history", "az", "trend",
-                                 "order", "sdcard", "gamecard", "gamecard-required", "search", "grid"}) {
+                                 "order", "sdcard", "gamecard", "gamecard-required", "search", "grid", "pebble"}) {
             std::ifstream in(std::string(kAssets) + "icons/" + name + ".png", std::ios::binary | std::ios::ate);
             if (!in) continue;
             const auto length = in.tellg();
@@ -1284,6 +1285,7 @@ void CardsActivity::applyTheme() {
 }
 
 nxui::Color CardsActivity::accent(float a) const {
+    if (m_aeroNow) return nxui::Color(0.25f, 0.82f, 1.f, a);
     if (const int gs = m_settings.gameStyle) { // Mario Kart white, Splatoon yellow, Persona red, Zelda cream
         static const nxui::Color kRing[] = {nxui::Color(1.f, 1.f, 1.f, 1.f), nxui::Color(1.f, 1.f, 1.f, 1.f), nxui::Color(0.886f, 0.949f, 0.039f, 1.f),
                                             nxui::Color(0.84f, 0.f, 0.11f, 1.f), nxui::Color(0.96f, 0.92f, 0.8f, 1.f)};
@@ -3297,6 +3299,10 @@ void CardsActivity::openNintendo(const Game& g) {
         openGrid();
         return;
     }
+    if (a == "music") { // (the Classic bar's Music, on the Nintendo page)
+        openMusic();
+        return;
+    }
     if (a == "browser") {
         openBrowser();
         return;
@@ -4922,12 +4928,6 @@ void CardsActivity::openOptions() {
         items.back().glyph = "power";
     }
 #endif
-    if (classicBar()) { // the Classic bar has no buttons for these
-        items.push_back(action("Settings", [this]() { openSettings(); }));
-        items.back().glyph = "gear";
-        items.push_back(action("Music", [this]() { openMusic(); }));
-        items.back().glyph = "music";
-    }
     const size_t head = items.size(); // (Pictures and Organize go here)
     organize.push_back(action("Move", [this]() { startMove(); }));
     organize.back().glyph = "arrows";
@@ -8262,8 +8262,10 @@ void CardsActivity::drawMusic(nxui::Renderer& r) {
 
     r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 0.5f * a));
     const nxui::Rect card = scaled(kMusicCard, 0.95f + 0.05f * easeOutBack(m_musicIn));
-    frost(r, card, md ? 44.f : 34.f, nxui::Color(0.08f, 0.09f, 0.13f, 0.86f * a));
-    if (!md) {
+    m_aeroNow = aeroPanels();
+    if (m_aeroNow) aeroPanel(r, card, 38.f, a);
+    else frost(r, card, md ? 44.f : 34.f, nxui::Color(0.08f, 0.09f, 0.13f, 0.86f * a));
+    if (!md && !m_aeroNow) {
         r.drawRoundedRectOutline(card, track.withAlpha(track.a * a), 34.f, 1.5f);
         r.drawGradientRect({card.x + 2.f, card.y + 2.f, card.width - 4.f, 90.f}, nxui::Color(1.f, 1.f, 1.f, 0.05f * a),
                            nxui::Color(1.f, 1.f, 1.f, 0.f));
@@ -8427,6 +8429,7 @@ void CardsActivity::drawMusic(nxui::Renderer& r) {
         r.drawRoundedRect(b, col.withAlpha((0.55f + 0.45f * lv) * a), std::min(bw * 0.5f, 5.f));
         r.drawRoundedRect({b.x, baseY + 6.f, bw, h * 0.28f}, col.withAlpha(0.14f * a), std::min(bw * 0.5f, 4.f));
     }
+    m_aeroNow = false;
 }
 
 // The pill's picture: who games start as; add or remove users.
@@ -8852,7 +8855,7 @@ void CardsActivity::buildSettings() {
     m_sheet.push_back(std::move(lockTab));
 
     if (pebble()) { // everything that is Pebble's, in one place
-        Section peb{"Pebble Settings", "sun", {}};
+        Section peb{"Pebble Settings", "pebble", {}};
         auto head = [](const char* name) {
             MenuItem row;
             row.kind = MenuItem::Header;
@@ -8872,6 +8875,24 @@ void CardsActivity::buildSettings() {
         peb.rows.push_back(flag("Battery percentage", &cards::Settings::batteryPct, "The number beside the battery"));
         peb.rows.push_back(flag("Free space in the bar", &cards::Settings::showFree, "Pebble bar, on HOME"));
         peb.rows.push_back(flag("Temperature in the bar", &cards::Settings::showTemp, "Pebble bar, on HOME"));
+        peb.rows.push_back(head("Look and feel"));
+        peb.rows.push_back(choice("Settings and Music theme", [this]() { return std::string(m_settings.panelTheme ? "Aero" : "Dark frosted"); },
+            [this, save](int) { m_settings.panelTheme = m_settings.panelTheme ? 0 : 1; save(); },
+            "Aero: the same glassy water as Quick Settings' Aero"));
+        peb.rows.push_back(choice("Wobble effect", [this]() {
+                static const char* const kNames[] = {"Off", "Low", "Medium", "High"};
+                return std::string(kNames[std::clamp(m_settings.wobble, 0, 3)]);
+            }, [this, save](int d) { m_settings.wobble = (m_settings.wobble + d + 4) % 4; save(); },
+            "How much the pebbles wobble"));
+        peb.rows.push_back(toggle("Rumble", [this]() { return m_settings.rumble; },
+            [this, save]() {
+                m_settings.rumble = !m_settings.rumble;
+                if (m_settings.rumble) m_rumble.tap();
+                save();
+            }, "A tap on the controllers when opening, a low hum while peeling"));
+        peb.rows.push_back(choice("Frame rate", [this]() { return std::string(m_settings.frameRate == 30 ? "30 fps" : "60 fps"); },
+            [this, save](int) { m_settings.frameRate = m_settings.frameRate == 30 ? 60 : 30; save(); },
+            "60: smoothest. 30: easier on the battery"));
         peb.rows.push_back(head("HOME"));
         peb.rows.push_back(flag("Moving wallpaper", &cards::Settings::bgMotion, "Pebble's wallpaper rolls slowly"));
         peb.rows.push_back(toggle("Recents Tab", [this]() { return m_settings.recentsTab; },
@@ -8889,7 +8910,20 @@ void CardsActivity::buildSettings() {
             "How the pebbles come back to HOME"));
         peb.rows.push_back(head("Start screen"));
         peb.rows.push_back(flag("Start screen", &cards::Settings::startScreen, "A page with a Start button before a game opens"));
-        peb.rows.push_back(flag("Game art on the page", &cards::Settings::startArt, "Off: Pebble's own picture on the page you peel"));
+        peb.rows.push_back(toggle("Game art on the page", [this]() { return m_settings.startArt; },
+            [this, save]() {
+                m_settings.startArt = !m_settings.startArt;
+                m_sheetRebuild = true; // (the suede rows come or go)
+                save();
+            }, "Off: a suede page you can peel"));
+        if (!m_settings.startArt) {
+            peb.rows.push_back(choice("Suede colour", [this]() {
+                    return m_settings.suedeColor.empty() ? std::string("Game card") : "#" + m_settings.suedeColor;
+                }, [this](int) { setSuede(m_settings.suedeColor.empty() ? "B0713F" : ""); },
+                "From the game card's colour, or your own"));
+            peb.rows.push_back(action("Pick a suede colour", [this]() { openSuedePicker(); }));
+            peb.rows.back().detail = "HEX code, or hue, saturation and brightness";
+        }
         peb.rows.push_back(flag("Black status bar", &cards::Settings::startBarBlack,
                                 "Pebble bar on the start page. Off: outlined icons on the wallpaper"));
         peb.rows.push_back(head("Lock screen"));
@@ -11186,6 +11220,7 @@ bool CardsActivity::handleTouch() {
             float t = 0.f;
             if (!cardRect(i, card, t) || !card.contains(x, y)) continue;
             m_zone = Zone::Cards;
+            if (pebble() && i != sel() && m_settings.rumble) m_rumble.tap();
             if (i == sel()) {
                 press(1, i);
                 if (pebble()) pebblePress();
@@ -14934,6 +14969,12 @@ void CardsActivity::drawRow(nxui::Renderer& r, MenuItem& item, const nxui::Rect&
             icon(r, "music", tile.x + Size * 0.5f, cy, 22.f, kMuted.withAlpha(a));
         }
         x += Size + 16.f;
+    } else if (item.swatch) {
+        const float s = std::min(34.f, row.height - 12.f);
+        const nxui::Rect tile{x, cy - s * 0.5f, s, s};
+        r.drawRoundedRect(tile, item.swatch().withAlpha(a), s * 0.3f);
+        r.drawRoundedRectOutline(tile, kWhite.withAlpha(0.6f * a), s * 0.3f, 1.5f);
+        x += s + 14.f;
     } else if (item.picture) {
         const float s = std::min(40.f, row.height - 10.f);
         r.drawTextureRounded(item.picture, {x, cy - s * 0.5f, s, s}, s * 0.5f, kWhite.withAlpha(a));
@@ -15085,8 +15126,12 @@ void CardsActivity::drawPopup(nxui::Renderer& r) {
     const nxui::Rect box = scaled(base, 0.94f + 0.06f * a);
     r.drawRoundedRect({box.x - 4.f, box.y + 12.f, box.width + 8.f, box.height + 4.f}, nxui::Color(0.f, 0.f, 0.f, 0.3f * a),
                       32.f); // its shadow
+    const bool aero = aeroPanels() && (m_sheetOpen || m_musicOpen);
+    m_aeroNow = aero;
     if (m3()) {
         softSurface(r, box, 36.f, m_m3.surfaceC, 0.98f * a);
+    } else if (aero) {
+        aeroPanel(r, box, 32.f, a);
     } else {
         frost(r, box, 28.f, nxui::Color(0.10f, 0.11f, 0.15f, 0.85f * a));
         r.drawRoundedRectOutline(box, nxui::Color(1.f, 1.f, 1.f, 0.14f * a), 28.f, 1.5f);
@@ -15111,6 +15156,7 @@ void CardsActivity::drawPopup(nxui::Renderer& r) {
         drawHints(r, box.right() - 24.f, box.bottom() - 26.f, {{"A", "Play"}, {"X", "Options"}, {"B", "Back"}}, a);
     else
         drawHints(r, box.right() - 24.f, box.bottom() - 26.f, {{"A", "Choose"}, {"B", "Back"}}, a);
+    m_aeroNow = false;
 }
 
 void CardsActivity::drawHints(nxui::Renderer& r, float right, float cy,
@@ -15155,11 +15201,7 @@ void CardsActivity::drawQuick(nxui::Renderer& r) {
         r.drawGradientRect({p.x + 2.f, p.y + 2.f, p.width - 4.f, 70.f}, nxui::Color(1.f, 1.f, 1.f, 0.05f * a),
                            nxui::Color(1.f, 1.f, 1.f, 0.f));
     } else {
-        frost(r, p, 38.f, nxui::Color(0.01f, 0.09f, 0.14f, 0.8f * a));
-        r.drawGradientRect({p.x + 3.f, p.y + p.height * 0.55f, p.width - 6.f, p.height * 0.45f - 24.f},
-                           nxui::Color(0.f, 0.6f, 0.8f, 0.f), nxui::Color(0.f, 0.62f, 0.66f, 0.2f * a));
-        r.drawRoundedRect({p.x + 12.f, p.y + 4.f, p.width - 24.f, 54.f}, nxui::Color(0.75f, 0.97f, 1.f, 0.11f * a), 27.f);
-        r.drawRoundedRectOutline(p, nxui::Color(0.45f, 0.9f, 1.f, 0.55f * a), 38.f, 2.f);
+        aeroPanel(r, p, 38.f, a);
     }
     const float x0 = p.x + kQuickPad, w = quickInnerW();
     const nxui::Color card(1.f, 1.f, 1.f, 0.06f * a), cardEdge(1.f, 1.f, 1.f, 0.10f * a);
@@ -15323,6 +15365,15 @@ void CardsActivity::drawQuick(nxui::Renderer& r) {
     }
 }
 
+// Frutiger Aero, dark: Quick Settings' glassy water, for its panel, Settings and Music.
+void CardsActivity::aeroPanel(nxui::Renderer& r, const nxui::Rect& p, float radius, float a) {
+    frost(r, p, radius, nxui::Color(0.01f, 0.09f, 0.14f, 0.8f * a));
+    r.drawGradientRect({p.x + 3.f, p.y + p.height * 0.55f, p.width - 6.f, p.height * 0.45f - 24.f},
+                       nxui::Color(0.f, 0.6f, 0.8f, 0.f), nxui::Color(0.f, 0.62f, 0.66f, 0.2f * a));
+    r.drawRoundedRect({p.x + 12.f, p.y + 4.f, p.width - 24.f, 54.f}, nxui::Color(0.75f, 0.97f, 1.f, 0.11f * a), 27.f);
+    r.drawRoundedRectOutline(p, nxui::Color(0.45f, 0.9f, 1.f, 0.55f * a), radius, 2.f);
+}
+
 // Settings: a glass sheet, its sections on the left and their rows on the right.
 void CardsActivity::drawSheet(nxui::Renderer& r) {
     if (!m_sheetOpen || m_sheet.empty()) return;
@@ -15333,8 +15384,11 @@ void CardsActivity::drawSheet(nxui::Renderer& r) {
     const bool md = m3();
     const float spin = md && m_settings.motion ? m_decoTime * 0.25f : 0.f;
     const nxui::Color ink = md ? m_m3.onSurface : kWhite;
+    m_aeroNow = aeroPanels();
     if (md) {
         softSurface(r, sheet, 44.f, m_m3.surface, 0.98f * a);
+    } else if (m_aeroNow) {
+        aeroPanel(r, sheet, 38.f, a);
     } else {
         frost(r, sheet, 34.f, nxui::Color(0.08f, 0.09f, 0.13f, 0.86f * a));
         r.drawRoundedRectOutline(sheet, nxui::Color(1.f, 1.f, 1.f, 0.16f * a), 34.f, 1.5f);
@@ -15433,6 +15487,7 @@ void CardsActivity::drawSheet(nxui::Renderer& r) {
     r.popClipRect();
     drawHints(r, kRowsX + kRowsW, (kRowsBottom + kSheet.y + kSheet.height) * 0.5f + dy,
               {{"A", "Choose"}, {"< >", "Change"}, {"L R", "Section"}, {"B", "Back"}}, a);
+    m_aeroNow = false;
 }
 
 // ---- Grid view: the page's cards seven across, its folders first; L / R through the pages, A

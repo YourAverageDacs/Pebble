@@ -404,7 +404,9 @@ bool Application::shouldPresent(float dt) {
     setDeepIdle(deep);
 
     bool present;
-    if (busy || finishing || m_redrawRequested || m_quietSeconds < kCalmAfter)
+    if (m_frameCap == 30 && m_turnsSincePresent < 1)
+        present = false; // every other turn (~16.7 ms each)
+    else if (busy || finishing || m_redrawRequested || m_quietSeconds < kCalmAfter || (!deep && m_frameCap > 0))
         present = true;
     else if (!deep)
         present = m_turnsSincePresent >= 2;        // calm: one turn in three, ~20 Hz

@@ -16,6 +16,12 @@ nxui::Vec2 pebbleSpot(int slot) {
     return {228.f + 206.f * static_cast<float>(slot - 9), 550.f};
 }
 
+// Pebble Settings > Wobble effect: off, low, medium (as it always was), high.
+float wobbleStrength(int level) {
+    constexpr float kStrength[] = {0.f, 0.45f, 1.f, 1.8f};
+    return kStrength[std::clamp(level, 0, 3)];
+}
+
 // From 1 to 0 with a little bounce: how far a bubble still has to travel.
 float pebbleSpring(float u) {
     if (u <= 0.f) return 1.f;
@@ -76,6 +82,9 @@ bool CardsActivity::pebbleMoving() const {
 // The screenful springs up or down to the one holding the chosen game.
 void CardsActivity::updatePebble(float dt) {
     m_smallCards = pebble();
+    syncMusicCard();
+    app().setFrameCap(pebble() ? m_settings.frameRate : 0);
+    m_rumble.update(dt);
     if (!pebble()) return;
     preloadStartArt();
     updateStartScreens(dt);
@@ -89,6 +98,7 @@ void CardsActivity::updatePebble(float dt) {
         if (m_pebbleWall->loadFromMemory(app().gpu(), app().renderer(), kPebbleWallPng, sizeof(kPebbleWallPng))) pictureArrived();
         makeOrbTextures();
     }
+    if (!m_settings.startArt && !m_suede) makeSuede();
     const int want = games().empty() ? 0 : sel() / kPebbleScreen;
     if (want != m_screen) {
         m_screen = want;
@@ -128,11 +138,12 @@ float CardsActivity::pebbleReturnDelay(int index) const {
 
 void CardsActivity::kickPebble(int index, float vx, float vy, float spinYaw, float spinPitch) {
     if (!m_settings.motion || index < 0 || index >= static_cast<int>(m_bodies.size())) return;
+    const float k = wobbleStrength(m_settings.wobble);
     PebbleBody& p = m_bodies[(size_t)index];
-    p.vx += vx;
-    p.vy += vy;
-    p.spinYaw += spinYaw;
-    p.spinPitch += spinPitch;
+    p.vx += vx * k;
+    p.vy += vy * k;
+    p.spinYaw += spinYaw * k;
+    p.spinPitch += spinPitch * k;
 }
 
 // Every frame, like the Vita's bubbles: each one is loosely held in its place
@@ -147,7 +158,8 @@ void CardsActivity::updatePebbleBodies(float dt) {
         m_bodyScreenPos = m_screenPos;
         m_bodyScrollVel = 0.f;
     }
-    if (!m_settings.motion || !count || dt <= 0.f) {
+    const float strength = wobbleStrength(m_settings.wobble), room = std::max(1.f, strength);
+    if (!m_settings.motion || strength <= 0.f || !count || dt <= 0.f) {
         std::fill(m_bodies.begin(), m_bodies.end(), PebbleBody{});
         m_bodyScreenPos = m_screenPos;
         return;
@@ -206,17 +218,17 @@ void CardsActivity::updatePebbleBodies(float dt) {
         const float yaw = 0.13f * std::sin(t * 0.97f + phase * 1.3f) + 0.06f * std::sin(t * 2.11f + phase);
         const float pitch = 0.10f * std::sin(t * 1.19f + phase * 2.1f) + 0.05f * std::sin(t * 1.73f + phase * 0.6f);
         for (int k = 0; k < parts; ++k) {
-            p.vx += ((x - p.x) * 110.f - p.vx * 5.f) * h;
-            p.vy += ((y - p.y) * 110.f - p.vy * 5.f) * h;
-            p.spinYaw += ((yaw - p.yaw) * 58.f - p.spinYaw * 2.6f) * h;
-            p.spinPitch += ((pitch - p.pitch) * 66.f - p.spinPitch * 2.8f) * h;
+            p.vx += ((x * strength - p.x) * 110.f - p.vx * 5.f) * h;
+            p.vy += ((y * strength - p.y) * 110.f - p.vy * 5.f) * h;
+            p.spinYaw += ((yaw * strength - p.yaw) * 58.f - p.spinYaw * 2.6f) * h;
+            p.spinPitch += ((pitch * strength - p.pitch) * 66.f - p.spinPitch * 2.8f) * h;
             p.x += p.vx * h;
             p.y += p.vy * h;
             p.yaw += p.spinYaw * h;
             p.pitch += p.spinPitch * h;
         }
-        p.x = std::clamp(p.x, -24.f, 24.f);
-        p.y = std::clamp(p.y, -30.f, 30.f);
+        p.x = std::clamp(p.x, -24.f * room, 24.f * room);
+        p.y = std::clamp(p.y, -30.f * room, 30.f * room);
         p.yaw = std::clamp(p.yaw, -0.55f, 0.55f);
         p.pitch = std::clamp(p.pitch, -0.5f, 0.5f);
     }
@@ -365,7 +377,7 @@ void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& 
     const int rings = rx < 30.f ? 2 : busy && (returning || rx <= 100.f) ? 2 : 3;
     constexpr float kDome = 0.38f;
     struct Point { nxui::Vec2 p; float x, y, bulge, light; };
-    auto point = [&](int ring, int k) {
+    auto shape = [&](int ring, int k) {
         const float t = 6.2831853f * static_cast<float>(k % around) / static_cast<float>(around);
         // (rings crowd toward the rim, where the curve is strongest)
         const float u = static_cast<float>(ring) / static_cast<float>(rings), rad = u * (2.f - u) * 0.35f + u * 0.65f;
@@ -381,6 +393,10 @@ void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& 
         const float lit = std::max(0.f, (-0.35f * nx1 - 0.55f * ny1 + 0.76f * nz2) / len);
         return Point{{mid.x + x1 * rx * near, mid.y + y1 * ry * near}, x, y, bulge, 0.68f + 0.42f * lit};
     };
+    std::array<Point, 4 * 48> points; // (rings 0..3, 48 around at most)
+    for (int ring = 0; ring <= rings; ++ring)
+        for (int k = 0; k < around; ++k) points[(size_t)(ring * around + k)] = shape(ring, k);
+    auto point = [&](int ring, int k) -> const Point& { return points[(size_t)(ring * around + k % around)]; };
     const auto tone = [&](const nxui::Color& c, float k) {
         return nxui::Color(clamp01(c.r * k * light), clamp01(c.g * k * light), clamp01(c.b * k * light), a);
     };
@@ -717,14 +733,25 @@ void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, int count, int at
     }
 
 
-    drawClassicBattery(r, {1210.f, 11.f, 46.f, 22.f}, a);
-    float x = 1198.f;
+    drawClassicBattery(r, {1150.f, 11.f, 46.f, 22.f}, a);
+    float x = 1138.f;
     if (m_settings.batteryPct) {
         x -= measured(m_fPill, m_battery).x;
         textMid(r, m_fPill, m_battery, x, 22.f, white);
         x -= 16.f;
     }
     textMid(r, m_fPill, m_clock, x - measured(m_fPill, m_clock).x, 22.f, white);
+
+    // Who's playing, in a bubble a little bigger than the bar: tap it to change.
+    const nxui::Rect ball{1214.f, 2.f, 56.f, 56.f};
+    r.drawRoundedRect({ball.x, ball.y + 3.f, ball.width, ball.height}, nxui::Color(0.f, 0.02f, 0.08f, 0.45f * a), 28.f);
+    r.drawRoundedRect(ball, nxui::Color(0.22f, 0.42f, 0.66f, a), 28.f);
+    const nxui::Rect face{ball.x + 4.f, ball.y + 4.f, 48.f, 48.f};
+    if (m_avatar && m_avatar->valid()) r.drawTextureRounded(m_avatar.get(), face, 24.f, kWhite.withAlpha(a));
+    else icon(r, "friends", ball.x + 28.f, ball.y + 28.f, 32.f, white);
+    if (m_orbGloss) r.drawTexture(m_orbGloss.get(), ball, kWhite.withAlpha(0.8f * a));
+    if (m_zone == Zone::Top && m_startAt == 0)
+        r.drawRoundedRectOutline({ball.x - 3.f, ball.y - 3.f, 62.f, 62.f}, nxui::Color(0.55f, 0.9f, 1.f, a), 31.f, 3.f);
 }
 
 // ---------------------------------------------------------------- moving around
@@ -733,7 +760,17 @@ void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, int count, int at
 // first screen's top row: music and settings.
 void CardsActivity::pebbleNavigate(int move, bool up, bool down, bool a, bool b) {
     const int count = static_cast<int>(games().size());
-    if (m_zone == Zone::Bottom || (classicBar() && m_zone == Zone::Top)) m_zone = Zone::Cards;
+    if (m_zone == Zone::Bottom) m_zone = Zone::Cards;
+    if (classicBar() && m_zone == Zone::Top) { // the user bubble
+        if (down || b) {
+            m_zone = Zone::Cards;
+            m_audio.play("navigation");
+        } else if (a) {
+            if (m_settings.rumble) m_rumble.tap();
+            openUsers();
+        }
+        return;
+    }
     if (m_zone == Zone::Top) {
         if (m_topSel != kTopMusic && m_topSel != kTopGear) m_topSel = kTopGear;
         if (move) {
@@ -750,11 +787,7 @@ void CardsActivity::pebbleNavigate(int move, bool up, bool down, bool a, bool b)
         return;
     }
     auto toTop = [this]() {
-        if (classicBar()) { // no buttons up there: straight to Settings
-            openSettings();
-            return;
-        }
-        m_zone = Zone::Top;
+        m_zone = Zone::Top; // (Classic: the user bubble is all there is up there)
         m_topSel = kTopGear;
         m_audio.play("navigation");
     };
@@ -790,6 +823,11 @@ bool CardsActivity::pebbleTouch(float x, float y) {
     if (recent && ((m_settings.recentsHint == 0 && y >= 668.f && std::abs(x - 640.f) < 40.f + 13.f * recent)
                    || (m_settings.recentsHint == 1 && x > 1210.f && std::abs(y - 394.f) < 70.f))) { // the hint
         goStart(1);
+        return true;
+    }
+    if (classicBar() && x > 1204.f && y < 64.f) { // the user bubble
+        if (m_settings.rumble) m_rumble.tap();
+        openUsers();
         return true;
     }
     if (classicBar() && y < 48.f) {
@@ -850,6 +888,149 @@ void CardsActivity::drawPebbleLaunch(nxui::Renderer& r) {
     }
     const float black = m_left ? 1.f : smoothstep(0.8f, 1.f, t);
     if (black > 0.f) r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, black));
+}
+
+// With the Classic bar, Music is a card on the Nintendo page (beside Settings).
+void CardsActivity::syncMusicCard() {
+    auto& page = m_pages[kNintendo];
+    if (page.empty()) return; // (not read yet)
+    const auto it = std::find_if(page.begin(), page.end(), [](const Game& g) { return g.action == "music"; });
+    const bool want = classicBar();
+    if (want) { // Settings is only there now: that page can't stay hidden
+        auto& hidden = m_settings.hiddenPages;
+        const auto gone = std::remove(hidden.begin(), hidden.end(), static_cast<int>(kNintendo));
+        if (gone != hidden.end()) {
+            hidden.erase(gone, hidden.end());
+            m_settings.save();
+        }
+    }
+    if (want == (it != page.end())) return;
+    {
+        LibraryEdit edit(*this);
+        if (want) {
+            Game g;
+            g.action = "music";
+            g.name = "Music";
+            g.author = "Songs and playlists";
+            g.homebrew = true;
+            g.id = 0xFE00000000000000ULL | (std::hash<std::string>{}(g.action) & 0x0000FFFFFFFFFFFFULL);
+            g.order = static_cast<int>(page.size());
+            page.push_back(std::move(g));
+            applyOrder(kNintendo);
+        } else {
+            page.erase(it);
+        }
+        rebuildCustomPages();
+    }
+    m_sels[kNintendo] = std::clamp(m_sels[kNintendo], 0, static_cast<int>(page.size()) - 1);
+}
+
+// ---------------------------------------------------------------- the suede page
+
+// Grey suede, made once: soft mottling, short brushed streaks and a fine nap.
+void CardsActivity::makeSuede() {
+    constexpr int w = 896, h = 512;
+    auto hash = [](int x, int y, int seed) {
+        std::uint32_t v = static_cast<std::uint32_t>(x) * 374761393u + static_cast<std::uint32_t>(y) * 668265263u
+                          + static_cast<std::uint32_t>(seed) * 2246822519u;
+        v = (v ^ (v >> 13)) * 1274126177u;
+        return static_cast<float>((v ^ (v >> 16)) & 0xFFFFu) / 65535.f - 0.5f;
+    };
+    auto noise = [&](float x, float y, int seed) {
+        const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
+        float fx = x - ix, fy = y - iy;
+        fx = fx * fx * (3.f - 2.f * fx);
+        fy = fy * fy * (3.f - 2.f * fy);
+        const float top = hash(ix, iy, seed) + (hash(ix + 1, iy, seed) - hash(ix, iy, seed)) * fx;
+        const float low = hash(ix, iy + 1, seed) + (hash(ix + 1, iy + 1, seed) - hash(ix, iy + 1, seed)) * fx;
+        return top + (low - top) * fy;
+    };
+    std::vector<std::uint8_t> px(w * h * 4);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float fx = static_cast<float>(x), fy = static_cast<float>(y);
+            const float streak = noise((fx + fy * 0.6f) / 11.f, (fy - fx * 0.35f) / 3.5f, 3);
+            const float v = 0.8f + 0.16f * noise(fx / 90.f, fy / 70.f, 1) + 0.08f * noise(fx / 24.f, fy / 20.f, 2)
+                            + 0.12f * streak + 0.1f * noise(fx / 1.6f, fy / 1.6f, 4) + 0.07f * hash(x, y, 5);
+            const auto c = static_cast<std::uint8_t>(std::clamp(v, 0.f, 1.f) * 255.f);
+            const size_t at = static_cast<size_t>(y * w + x) * 4;
+            px[at] = px[at + 1] = px[at + 2] = c;
+            px[at + 3] = 255;
+        }
+    auto tex = std::make_unique<nxui::Texture>();
+    if (tex->loadFromPixels(app().gpu(), app().renderer(), px.data(), w, h)) m_suede = std::move(tex);
+}
+
+// Your colour, or the game card's (lifted a little if it's very dark).
+nxui::Color CardsActivity::suedeDye(const nxui::Color& card) const {
+    if (m_settings.suedeColor.size() == 6) {
+        const long v = std::strtol(m_settings.suedeColor.c_str(), nullptr, 16);
+        return nxui::Color(((v >> 16) & 255) / 255.f, ((v >> 8) & 255) / 255.f, (v & 255) / 255.f, 1.f);
+    }
+    const float top = std::max({card.r, card.g, card.b});
+    const float k = top < 0.45f ? 0.45f / std::max(top, 0.05f) : 1.f;
+    return nxui::Color(clamp01(card.r * k), clamp01(card.g * k), clamp01(card.b * k), 1.f);
+}
+
+void CardsActivity::setSuede(const std::string& hex) {
+    m_settings.suedeColor = hex;
+    m_settings.save();
+}
+
+// Type the HEX code, or slide hue, saturation and brightness; the swatch shows it.
+void CardsActivity::openSuedePicker() {
+    auto toHex = [](float hue, float sat, float val) {
+        auto channel = [&](float n) {
+            const float k = std::fmod(n + hue * 6.f, 6.f);
+            return static_cast<int>(std::lround(255.f * val * (1.f - sat * std::clamp(std::min(k, 4.f - k), 0.f, 1.f))));
+        };
+        char out[8];
+        std::snprintf(out, sizeof(out), "%02X%02X%02X", channel(5.f), channel(3.f), channel(1.f));
+        return std::string(out);
+    };
+    const nxui::Color now = suedeDye(nxui::Color(0.69f, 0.44f, 0.25f, 1.f));
+    const float top = std::max({now.r, now.g, now.b}), low = std::min({now.r, now.g, now.b}), span = top - low;
+    float hue = 0.f;
+    if (span > 0.001f) {
+        if (top == now.r) hue = std::fmod((now.g - now.b) / span + 6.f, 6.f);
+        else if (top == now.g) hue = (now.b - now.r) / span + 2.f;
+        else hue = (now.r - now.g) / span + 4.f;
+    }
+    m_pickHue = hue / 6.f;
+    m_pickSat = top > 0.f ? span / top : 0.f;
+    m_pickVal = top;
+
+    std::vector<MenuItem> items;
+    MenuItem typed = action("Type a HEX code", [this]() {
+        askText("Suede colour", "Six characters, such as B0713F", m_settings.suedeColor, 7, [this](const std::string& text) {
+            std::string hex;
+            for (char c : text)
+                if (std::isxdigit(static_cast<unsigned char>(c))) hex += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            if (hex.size() == 6) setSuede(hex);
+            else say("A HEX code has six characters: 0 to 9 and A to F.");
+        });
+    });
+    typed.value = [this]() { return m_settings.suedeColor.empty() ? std::string("Game card") : "#" + m_settings.suedeColor; };
+    typed.swatch = [this]() { return suedeDye(nxui::Color(0.69f, 0.44f, 0.25f, 1.f)); };
+    items.push_back(std::move(typed));
+    auto part = [this, toHex](const char* name, float CardsActivity::*field) {
+        MenuItem item = slider(name, [this, field]() { return static_cast<int>(std::lround(this->*field * 100.f)); },
+                      [this, field, toHex](int v) {
+                          this->*field = static_cast<float>(v) / 100.f;
+                          setSuede(toHex(m_pickHue, m_pickSat, m_pickVal));
+                      });
+        item.change = [this, field, toHex](int d) { // (finer steps than a volume's; the popup stays)
+            this->*field = std::clamp(this->*field + 0.04f * static_cast<float>(d), 0.f, 1.f);
+            setSuede(toHex(m_pickHue, m_pickSat, m_pickVal));
+        };
+        item.stay = true;
+        return item;
+    };
+    items.push_back(part("Hue", &CardsActivity::m_pickHue));
+    items.push_back(part("Saturation", &CardsActivity::m_pickSat));
+    items.push_back(part("Brightness", &CardsActivity::m_pickVal));
+    items.push_back(action("Use the game card's colour", [this]() { setSuede(""); }));
+    openMenu("Suede colour", std::move(items));
 }
 
 #include "PebbleLock.inc"

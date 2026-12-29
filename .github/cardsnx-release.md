@@ -23,7 +23,7 @@ If HOME looks different (you used CardsNX before), choose **Settings > Customisa
 | R | Quick Settings (can be turned off too) |
 | ZL / ZR | Previous / next category |
 | Up / Down | Move, and scroll to the next screenful |
-| Up from the top row | Music and Settings |
+| Up from the top row | Music and Settings (Classic bar: your user bubble) |
 | Right, past the last bubble of a row | Recents Tab |
 
 ### Start screen and Recents Tab
@@ -37,11 +37,13 @@ With the **Recents Tab** on, games you opened wait to the right of HOME, newest 
 - **Settings > Pebble Settings > Recents Tab** and **Start screen** turn each on or off.
 
 ### Pebble Settings
-With the Pebble style, **Settings > Pebble Settings** holds everything Pebble's: the status bar (**Pebble** or **Classic**), battery percentage, Recents Tab, the start screen, game art on the page, the start screen's black bar, the unlock animation and the lock screen's border.
+With the Pebble style, **Settings > Pebble Settings** holds everything Pebble's: the **Settings and Music theme** (Dark frosted or Aero), **Wobble effect** (Off, Low, Medium, High), **Rumble**, **Frame rate** (60 or 30 fps), the status bar (**Pebble** or **Classic**), battery percentage, Recents Tab, the start screen, game art on the page, the start screen's black bar, the unlock animation and the lock screen's border.
 
 **Quick Tabs**, in the same place, turns L and R on or off and picks the Quick Settings theme (**Default** or **Aero**).
 
-The **Classic** status bar holds only the home and recents indicator, the clock and the battery. With it, open Settings with **Up** from the top row, or **+**; change categories with **ZL / ZR**; notifications open with **-**.
+The **Classic** status bar holds the home and recents indicator, the clock, the battery and a bubble with who's playing (tap it, or press **Up** from the top row and **A**, to change user). **Settings** and **Music** are cards on the **Nintendo** page; change categories with **ZL / ZR**; notifications open with **-**.
+
+With **Game art on the page** off, the start page is peelable suede, in the game card's colour or your own (**Pick a suede colour**: a HEX code, or hue, saturation and brightness).
 
 Styles are now **Default** and **Pebble**.
 

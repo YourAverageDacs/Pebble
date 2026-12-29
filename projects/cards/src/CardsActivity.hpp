@@ -1,6 +1,7 @@
 #pragma once
 #include "Audio.hpp"
 #include "Library.hpp"
+#include "PebbleRumble.hpp"
 #include "VideoPlayer.hpp"
 #include "Mtp.hpp"
 #include "Settings.hpp"
@@ -208,6 +209,7 @@ private:
         bool mediaTrack = false;
         std::function<void()> songOptions;
         const nxui::Texture* picture = nullptr; // a user's picture
+        std::function<nxui::Color()> swatch;    // a colour, shown where the picture would be
         bool danger = false;                    // red (Delete)
         bool stay = false;                      // an action that keeps the popup open
         const char* glyph = nullptr;            // its icon (Plus's options)
@@ -751,6 +753,18 @@ private:
     void drawClassicBar(nxui::Renderer& r, float a, int count, int at);
     void preloadStartArt();
     bool m_sheetRebuild = false;                 // Style changed: the tabs are made again
+    // Pebble: the Music card (Classic bar), rumble, Aero panels and the suede page.
+    void syncMusicCard();
+    PebbleRumble m_rumble;
+    bool m_aeroNow = false;                      // drawing an Aero panel: its cyan is the accent
+    bool aeroPanels() const { return pebble() && m_settings.panelTheme == 1; }
+    void aeroPanel(nxui::Renderer& r, const nxui::Rect& p, float radius, float a);
+    std::unique_ptr<nxui::Texture> m_suede;      // grey suede, dyed as it's drawn
+    void makeSuede();
+    nxui::Color suedeDye(const nxui::Color& card) const;
+    float m_pickHue = 0.f, m_pickSat = 0.f, m_pickVal = 0.f;
+    void openSuedePicker();
+    void setSuede(const std::string& hex);
     void pebbleNavigate(int move, bool up, bool down, bool a, bool b);
     bool pebbleTouch(float x, float y);
     void pebbleDrag(float dy, bool released);

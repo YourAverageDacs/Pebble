@@ -94,10 +94,13 @@ public:
     bool deepIdle() const { return m_deepIdle; }
     /// Calm or deep idle: turns are paced on purpose (one in three takes
     /// ~33 ms), so a perf log mustn't count them as slow frames.
-    bool pacedTurns() const { return m_idleThrottle && m_quietSeconds >= kCalmAfter; }
+    bool pacedTurns() const { return m_idleThrottle && (m_frameCap == 30 || (m_frameCap == 0 && m_quietSeconds >= kCalmAfter)); }
     /// Counters for perf logs: main loop turns, and frames actually shown.
     std::uint64_t loopTurns() const       { return m_loopTurns; }
     std::uint64_t presentedFrames() const { return m_presentedFrames; }
+    // 0: the render tiers above. 60: every frame (deep idle still rests).
+    // 30: every other frame at most.
+    void setFrameCap(int fps) { m_frameCap = fps; }
 
     /// Low-power console sleep.  No frame is presented, no input is dispatched
     /// and the loop parks until the applet receives a message (at most 500 ms);
@@ -120,6 +123,7 @@ private:
     std::unique_ptr<Activity> m_pendingActivity;
     bool m_running = true;
     bool m_renderEnabled = true;
+    int m_frameCap = 0;
     bool m_idleThrottle = true;
     bool m_sleeping = false;
     bool m_redrawRequested = true;

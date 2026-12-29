@@ -171,6 +171,7 @@ struct PeelFace {
     float zoom, panX, panY;
     nxui::Color paper{0.8f, 0.83f, 0.87f, 1.f}; // the page's back
     nxui::Color tone{0.08f, 0.24f, 0.45f, 1.f}; // with no picture
+    nxui::Color dye{1.f, 1.f, 1.f, 1.f};       // the picture's tint (the suede)
 };
 
 template <class Print>
@@ -202,7 +203,7 @@ void drawPeeled(nxui::Renderer& r, const PeelFace& f, const PebblePeel& peel, fl
         if (pic) {
             uv = {((p.x - (rect.x + rect.width * 0.5f)) / fill + tw * 0.5f + offX) / tw,
                   ((p.y - (rect.y + rect.height * 0.5f)) / fill + th * 0.5f + offY) / th};
-            c = nxui::Color(light, light, light, 1.f);
+            c = nxui::Color(f.dye.r * light, f.dye.g * light, f.dye.b * light, 1.f);
         } else { // no picture: deep blue
             const float k = clamp01((p.y - rect.y) / rect.height);
             uv = {0.f, 0.f};
@@ -367,6 +368,7 @@ bool CardsActivity::pebbleLockGate(float dt) {
         }
     }
     peelSettle(m_lockPeel, page, dt, m_settings.motion);
+    if (m_settings.rumble && (m_lockPeel.drag || m_lockPeel.open) && m_lockPeel.q < 1.f) m_rumble.peel(m_lockPeel.q, dt);
     if (!password && m_lockPeel.open && m_lockPeel.q >= 1.f && m_unlockT < 0.f) beginUnlock();
     return true;
 }
