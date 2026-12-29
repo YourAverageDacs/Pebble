@@ -717,6 +717,18 @@ private:
     void drawPebbleLock(nxui::Renderer& r);
     bool pebbleRevealing() const;
     void pebbleReveal(int slot, nxui::Rect& card, float& alpha) const;
+    // Each pebble is a little body on springs: where it has been knocked to, and
+    // how far its face is turned (yaw: left/right, pitch: up/down).
+    struct PebbleBody { float x = 0.f, y = 0.f, vx = 0.f, vy = 0.f, yaw = 0.f, pitch = 0.f, spinYaw = 0.f, spinPitch = 0.f; };
+    std::vector<PebbleBody> m_bodies;
+    int m_bodyPage = -1, m_bodyChosen = -1;
+    float m_bodyScreenPos = 0.f, m_bodyScrollVel = 0.f;
+    float m_returnAt = -10.f;                    // the last page was peeled: the pebbles come back to HOME
+    static constexpr float kReturnFor = 1.3f;
+    bool pebbleReturning() const { return m_settings.motion && m_time >= m_returnAt && m_time - m_returnAt < kReturnFor; }
+    float pebbleReturnDelay(int index) const;
+    void updatePebbleBodies(float dt);
+    void kickPebble(int index, float vx, float vy, float spinYaw, float spinPitch);
     bool pebbleRect(int index, nxui::Rect& card, float& chosen, float* fade = nullptr);
     void drawPebbles(nxui::Renderer& r);
     // 3D pebbles: a picture wrapped on a ball under one glass shine, with a cursor ring.
@@ -735,7 +747,6 @@ private:
     void drawPebbleTop(nxui::Renderer& r, float a);
     bool classicBar() const { return pebble() && m_settings.classicBar; }
     void drawClassicBar(nxui::Renderer& r, float a, bool home, int count, int at);
-    void drawClassicBattery(nxui::Renderer& r, const nxui::Rect& b, float a);
     void preloadStartArt();
     bool m_sheetRebuild = false;                 // Style changed: the tabs are made again
     void pebbleNavigate(int move, bool up, bool down, bool a, bool b);

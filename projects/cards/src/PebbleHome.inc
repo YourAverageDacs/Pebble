@@ -70,7 +70,7 @@ bool CardsActivity::pebbleLive() const {
 
 // Still on the way somewhere: every frame is wanted.
 bool CardsActivity::pebbleMoving() const {
-    return pebble() && m_settings.motion && (pebbleRevealing() || m_time - m_scrollAt < 0.8f);
+    return pebble() && m_settings.motion && (pebbleRevealing() || pebbleReturning() || m_time - m_scrollAt < 0.8f);
 }
 
 // The screenful springs up or down to the one holding the chosen game.
@@ -79,6 +79,7 @@ void CardsActivity::updatePebble(float dt) {
     if (!pebble()) return;
     preloadStartArt();
     updateStartScreens(dt);
+    updatePebbleBodies(dt);
     if ((m_preloadIn -= dt) <= 0.f) {
         m_preloadIn = 0.1f;
         preloadArt();
@@ -109,6 +110,109 @@ void CardsActivity::updatePebble(float dt) {
     if (m_dragging) return; // a finger has it
     const float target = static_cast<float>(m_screen);
     m_screenPos = m_settings.motion ? target + (m_scrollFrom - target) * pebbleSpring(m_time - m_scrollAt) : target;
+}
+
+// The bottom row lands first.
+float CardsActivity::pebbleReturnDelay(int index) const {
+    const int slot = index % kPebbleScreen;
+    const float row = slot < 5 ? 2.f : slot < 9 ? 1.f : 0.f;
+    return 0.07f * row + 0.09f * pebbleSeed(index, 4.3f);
+}
+
+void CardsActivity::kickPebble(int index, float vx, float vy, float spinYaw, float spinPitch) {
+    if (!m_settings.motion || index < 0 || index >= static_cast<int>(m_bodies.size())) return;
+    PebbleBody& p = m_bodies[(size_t)index];
+    p.vx += vx;
+    p.vy += vy;
+    p.spinYaw += spinYaw;
+    p.spinPitch += spinPitch;
+}
+
+// Every frame, like the Vita's bubbles: each one is loosely held in its place
+// and rocks in 3D in its own time. Scrolling leaves it behind for a moment, the
+// cursor knocks it and its neighbours, and the wobble dies away by itself.
+void CardsActivity::updatePebbleBodies(float dt) {
+    const int count = static_cast<int>(games().size());
+    if (m_bodyPage != m_page || static_cast<int>(m_bodies.size()) != count) {
+        m_bodies.assign((size_t)count, PebbleBody{});
+        m_bodyPage = m_page;
+        m_bodyChosen = -1;
+        m_bodyScreenPos = m_screenPos;
+        m_bodyScrollVel = 0.f;
+    }
+    if (!m_settings.motion || !count || dt <= 0.f) {
+        std::fill(m_bodies.begin(), m_bodies.end(), PebbleBody{});
+        m_bodyScreenPos = m_screenPos;
+        return;
+    }
+    const float step = std::min(dt, 0.05f);
+
+    // The screen's change of speed is what throws them (inertia).
+    const float raw = std::clamp(-(m_screenPos - m_bodyScreenPos) * kPebbleScreenStep / std::max(step, 0.008f), -3200.f, 3200.f);
+    const float vel = m_bodyScrollVel + (raw - m_bodyScrollVel) * std::min(1.f, step * 20.f);
+    const float jolt = vel - m_bodyScrollVel;
+    m_bodyScreenPos = m_screenPos;
+    m_bodyScrollVel = vel;
+    if (std::abs(jolt) > 1.f)
+        for (int i = 0; i < count; ++i) {
+            const float weight = 0.7f + 0.6f * pebbleSeed(i, 7.7f), side = pebbleSeed(i, 1.9f) - 0.5f;
+            kickPebble(i, -jolt * side * 0.035f, -jolt * 0.11f * weight, jolt * side * 0.0035f, jolt * 0.0021f * weight);
+        }
+
+    // The cursor arriving: the chosen one is nudged, the ones beside it make room.
+    const int chosen = m_zone == Zone::Top ? -1 : std::clamp(sel(), 0, count - 1);
+    if (chosen != m_bodyChosen) {
+        if (chosen >= 0 && m_bodyChosen >= 0 && m_bodyChosen < count) {
+            const nxui::Vec2 to = pebbleSpot(chosen % kPebbleScreen), from = pebbleSpot(m_bodyChosen % kPebbleScreen);
+            const float len = std::max(1.f, std::hypot(to.x - from.x, to.y - from.y));
+            const float dx = (to.x - from.x) / len, dy = (to.y - from.y) / len;
+            kickPebble(chosen, dx * 90.f, dy * 90.f - 40.f, dx * 3.4f, -dy * 3.4f + 1.2f);
+            for (int i = 0; i < count; ++i) {
+                if (i == chosen || i / kPebbleScreen != chosen / kPebbleScreen) continue;
+                const nxui::Vec2 at = pebbleSpot(i % kPebbleScreen);
+                const float d = std::hypot(at.x - to.x, at.y - to.y);
+                if (d < 240.f)
+                    kickPebble(i, (at.x - to.x) / d * 55.f, (at.y - to.y) / d * 55.f,
+                               (at.x - to.x) / d * 1.1f, -(at.y - to.y) / d * 1.1f);
+            }
+        }
+        m_bodyChosen = chosen;
+    }
+
+    // Landing after the last page was peeled.
+    if (pebbleReturning())
+        for (int i = 0; i < count; ++i) {
+            const float land = m_returnAt + pebbleReturnDelay(i) + 0.2f;
+            if (m_time >= land && m_time - dt < land)
+                kickPebble(i, (pebbleSeed(i, 2.7f) - 0.5f) * 120.f, 190.f, (pebbleSeed(i, 8.9f) - 0.5f) * 6.f, 4.f);
+        }
+
+    const int parts = std::max(1, static_cast<int>(std::ceil(step * 120.f)));
+    const float h = step / static_cast<float>(parts);
+    for (int i = 0; i < count; ++i) {
+        PebbleBody& p = m_bodies[(size_t)i];
+        const float phase = 6.28318f * pebbleSeed(i, 3.7f), pace = 0.8f + 0.4f * pebbleSeed(i, 6.1f);
+        const float t = m_decoTime * pace;
+        // Where it drifts to when left alone: two slow waves each, so it never repeats evenly.
+        const float x = 2.2f * std::sin(t * 0.83f + phase) + 1.1f * std::sin(t * 1.91f + phase * 2.3f);
+        const float y = 3.4f * std::sin(t * 1.27f + phase * 1.7f) + 1.4f * std::sin(t * 2.33f + phase);
+        const float yaw = 0.13f * std::sin(t * 0.97f + phase * 1.3f) + 0.06f * std::sin(t * 2.11f + phase);
+        const float pitch = 0.10f * std::sin(t * 1.19f + phase * 2.1f) + 0.05f * std::sin(t * 1.73f + phase * 0.6f);
+        for (int k = 0; k < parts; ++k) {
+            p.vx += ((x - p.x) * 110.f - p.vx * 5.f) * h;
+            p.vy += ((y - p.y) * 110.f - p.vy * 5.f) * h;
+            p.spinYaw += ((yaw - p.yaw) * 58.f - p.spinYaw * 2.6f) * h;
+            p.spinPitch += ((pitch - p.pitch) * 66.f - p.spinPitch * 2.8f) * h;
+            p.x += p.vx * h;
+            p.y += p.vy * h;
+            p.yaw += p.spinYaw * h;
+            p.pitch += p.spinPitch * h;
+        }
+        p.x = std::clamp(p.x, -24.f, 24.f);
+        p.y = std::clamp(p.y, -30.f, 30.f);
+        p.yaw = std::clamp(p.yaw, -0.55f, 0.55f);
+        p.pitch = std::clamp(p.pitch, -0.5f, 0.5f);
+    }
 }
 
 // ---------------------------------------------------------------- the wallpaper
@@ -210,9 +314,10 @@ void CardsActivity::makeOrbTextures() {
     load(m_orbRing, ring);
 }
 
-// One pebble: a solid ball with its picture on the face, never bent, under the
-// glass shine. tilt.x turns the whole face (a swing, in radians); a narrow one
-// (flipping) shows its thickness.
+// One pebble: a domed 3D bubble with its picture on the front, under the glass
+// shine. tilt is how far it is turned (x: left/right, y: up/down, radians).
+// Seen head on the picture is flat and true; turning it moves the middle of the
+// dome past the rim, the light across it, and shows its side.
 void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& mid, float rx, float ry,
                             const nxui::Vec2& tilt, float light, float a) {
     const nxui::Texture* tex = nullptr;
@@ -228,8 +333,10 @@ void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& 
         tex = th->second.tex.get();
         trim = th->second.kind == ArtKind::Box ? 0.125f : 0.f;
     }
-    if (m_orbShadow) r.drawTexture(m_orbShadow.get(), {mid.x - rx * 1.14f, mid.y - ry * 1.14f + ry * 0.17f, rx * 2.28f, ry * 2.28f},
-                                   kWhite.withAlpha(a));
+    const float yaw = std::clamp(tilt.x, -0.6f, 0.6f), pitch = std::clamp(tilt.y, -0.55f, 0.55f);
+    const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
+    if (m_orbShadow) r.drawTexture(m_orbShadow.get(), {mid.x - rx * 1.14f - sy * rx * 0.16f, mid.y - ry * 1.14f + ry * (0.19f + sp * 0.12f),
+                                   rx * 2.28f, ry * 2.28f}, kWhite.withAlpha(a));
     // The square of the picture on the face (+ > Resize and crop applies).
     float u = 0.5f, v = 0.5f, hu = 0.f, hv = 0.f;
     if (tex) {
@@ -242,39 +349,77 @@ void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& 
         hu = side / tw;
         hv = side / full;
     }
-    constexpr int kAround = 36;
-    auto disc = [&](const nxui::Vec2& at, float wx, float wy, const nxui::Texture* face, const nxui::Color& inside,
-                    const nxui::Color& outside) {
-        const float turn = std::clamp(tilt.x, -0.6f, 0.6f), cs = std::cos(turn), sn = std::sin(turn);
-        auto edge = [&](int k, nxui::Vec2& p, nxui::Vec2& uv) {
-            const float t = 6.2831853f * static_cast<float>(k % kAround) / kAround;
-            const float x = std::cos(t), y = std::sin(t);
-            p = {at.x + x * wx, at.y + y * wy};
-            // (the face turns as one piece: straight lines in the picture stay straight)
-            uv = {u + hu * (x * cs + y * sn), v + hv * (y * cs - x * sn)};
-        };
-        for (int k = 0; k < kAround; ++k) {
-            nxui::Vec2 p[3], uv[3];
-            p[0] = at;
-            uv[0] = {u, v};
-            edge(k, p[1], uv[1]);
-            edge(k + 1, p[2], uv[2]);
-            const nxui::Color c[3] = {inside, outside, outside};
-            r.drawTriangleEx(face, p, uv, c);
-        }
+    // The mesh: rings on a dome. Fewer points for small ones, and while two
+    // screenfuls are on the move (the renderer has a fixed room for points).
+    const bool busy = m_dragging || m_time - m_scrollAt < 0.8f;
+    const int around = rx > 100.f ? 48 : rx < 30.f ? 18 : busy ? 22 : 28;
+    const int rings = rx < 30.f ? 2 : busy && rx <= 100.f ? 2 : 3;
+    constexpr float kDome = 0.38f;
+    struct Point { nxui::Vec2 p; float x, y, bulge, light; };
+    auto point = [&](int ring, int k) {
+        const float t = 6.2831853f * static_cast<float>(k % around) / static_cast<float>(around);
+        // (rings crowd toward the rim, where the curve is strongest)
+        const float u = static_cast<float>(ring) / static_cast<float>(rings), rad = u * (2.f - u) * 0.35f + u * 0.65f;
+        const float x = std::cos(t) * rad, y = std::sin(t) * rad, bulge = 1.f - rad * rad, z = kDome * bulge;
+        const float x1 = x * cy + z * sy, z1 = z * cy - x * sy;
+        const float y1 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
+        const float near = 1.f / (1.f - 0.1f * z2);
+        // The light stays put, above and to the left, as the surface turns under it.
+        float nx = 2.f * kDome * x, ny = 2.f * kDome * y, nz = 1.f;
+        const float nx1 = nx * cy + nz * sy, nz1 = nz * cy - nx * sy;
+        const float ny1 = ny * cp - nz1 * sp, nz2 = ny * sp + nz1 * cp;
+        const float len = std::sqrt(nx1 * nx1 + ny1 * ny1 + nz2 * nz2);
+        const float lit = std::max(0.f, (-0.35f * nx1 - 0.55f * ny1 + 0.76f * nz2) / len);
+        return Point{{mid.x + x1 * rx * near, mid.y + y1 * ry * near}, x, y, bulge, 0.68f + 0.42f * lit};
     };
     const auto tone = [&](const nxui::Color& c, float k) {
         return nxui::Color(clamp01(c.r * k * light), clamp01(c.g * k * light), clamp01(c.b * k * light), a);
     };
+
+    // The side of the bubble: a darker disc behind, showing on the side turned toward you.
     const float thin = 1.f - clamp01(rx / std::max(1.f, ry)); // flipping: the coin's edge
-    if (thin > 0.04f) {
-        const float depth = ry * 0.2f * std::sqrt(thin);
-        disc({mid.x + depth, mid.y}, rx, ry, nullptr, tone(seed, 0.55f), tone(seed, 0.3f));
+    const nxui::Vec2 back{mid.x - sy * rx * 0.17f + ry * 0.2f * std::sqrt(std::max(0.f, thin)), mid.y + sp * ry * 0.17f};
+    for (int k = 0; k < around; ++k) {
+        const float t0 = 6.2831853f * static_cast<float>(k) / around, t1 = 6.2831853f * static_cast<float>(k + 1) / around;
+        const nxui::Vec2 p[3] = {back, {back.x + std::cos(t0) * rx * 0.99f, back.y + std::sin(t0) * ry * 0.99f},
+                                 {back.x + std::cos(t1) * rx * 0.99f, back.y + std::sin(t1) * ry * 0.99f}};
+        const nxui::Vec2 uv[3] = {};
+        const nxui::Color c[3] = {tone(seed, 0.5f), tone(seed, 0.32f), tone(seed, 0.32f)};
+        r.drawTriangleEx(nullptr, p, uv, c);
     }
     // A solid body first: a see-through icon never shows the wallpaper through the ball.
-    disc(mid, rx * 0.99f, ry * 0.99f, nullptr, tone(seed, 1.f), tone(seed, 0.6f));
-    if (tex) disc(mid, rx * 0.99f, ry * 0.99f, tex, tone(kWhite, 1.04f), tone(kWhite, 0.84f));
-    if (m_orbGloss) r.drawTexture(m_orbGloss.get(), {mid.x - rx, mid.y - ry, rx * 2.f, ry * 2.f}, kWhite.withAlpha(a));
+    const Point top = point(0, 0);
+    for (int k = 0; k < around; ++k) {
+        const nxui::Vec2 p[3] = {top.p, point(rings, k).p, point(rings, k + 1).p};
+        const nxui::Vec2 uv[3] = {};
+        const nxui::Color c[3] = {tone(seed, 1.f), tone(seed, 0.6f), tone(seed, 0.6f)};
+        r.drawTriangleEx(nullptr, p, uv, c);
+    }
+    // The picture, then the shine, on the same dome.
+    const float roll = yaw * 0.16f, cs = std::cos(roll), sn = std::sin(roll);
+    auto layer = [&](const nxui::Texture* face, bool shine) {
+        auto uvOf = [&](const Point& q) {
+            if (shine) return nxui::Vec2{0.5f + 0.5f * q.x + yaw * 0.2f * q.bulge, 0.5f + 0.5f * q.y - pitch * 0.2f * q.bulge};
+            return nxui::Vec2{u + hu * (q.x * cs + q.y * sn), v + hv * (q.y * cs - q.x * sn)};
+        };
+        auto colourOf = [&](const Point& q) { return shine ? kWhite.withAlpha(a) : tone(kWhite, q.light); };
+        auto tri = [&](const Point& i, const Point& j, const Point& k) {
+            const nxui::Vec2 p[3] = {i.p, j.p, k.p};
+            const nxui::Vec2 uv[3] = {uvOf(i), uvOf(j), uvOf(k)};
+            const nxui::Color c[3] = {colourOf(i), colourOf(j), colourOf(k)};
+            r.drawTriangleEx(face, p, uv, c);
+        };
+        for (int k = 0; k < around; ++k) {
+            tri(top, point(1, k), point(1, k + 1));
+            for (int ring = 1; ring < rings; ++ring) {
+                const Point i = point(ring, k), j = point(ring + 1, k), l = point(ring + 1, k + 1), m = point(ring, k + 1);
+                tri(i, j, l);
+                tri(i, l, m);
+            }
+        }
+    };
+    if (tex) layer(tex, false);
+    if (m_orbGloss) layer(m_orbGloss.get(), true);
     if (!tex) {
         const std::string name = fit(m_fBody, g.name, rx * 2.f - 22.f);
         textMid(r, m_fBody, name, mid.x - measured(m_fBody, name).x * 0.5f, mid.y, nxui::Color(1.f, 1.f, 1.f, a));
@@ -286,14 +431,13 @@ bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen, float
     const int screen = index / kPebbleScreen, slot = index % kPebbleScreen;
     nxui::Vec2 mid = pebbleSpot(slot);
     // Each one follows the scroll in its own time: left to right, leading row first.
-    float away = static_cast<float>(screen) - m_screenPos, speed = 0.f;
+    float away = static_cast<float>(screen) - m_screenPos;
     const float since = m_time - m_scrollAt;
     if (m_settings.motion && !m_dragging && since < 0.8f) {
         const float target = static_cast<float>(m_screen), move = m_scrollFrom - target;
         const float row = slot < 5 ? 0.f : slot < 9 ? 1.f : 2.f;
         const float delay = 0.022f * (move < 0.f ? row : 2.f - row) + 0.045f * pebbleSeed(index, 5.1f);
         const float pos = target + move * pebbleSpring(since - delay);
-        speed = (move * pebbleSpring(since - delay - 0.016f) + target - pos) * -1.f;
         away = static_cast<float>(screen) - pos;
     }
     if (std::abs(away) >= 1.1f) return false;
@@ -302,19 +446,14 @@ bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen, float
     if (shown <= 0.01f) return false;
     if (fade) *fade = shown;
     chosen = m_zone != Zone::Top && index == sel() ? 1.f : 0.f;
-    const float phase = 6.28318f * pebbleSeed(index, 3.7f);
-    const float clock = m_settings.motion ? m_decoTime : 0.f;
-    // At rest: a small bob, each in its own time. A ball is hard: it moves and
-    // bounces whole, and keeps its round shape.
-    mid.x += 1.2f * std::sin(clock * (0.8f + 0.3f * pebbleSeed(index, 6.1f)) + phase);
-    mid.y += 2.6f * std::sin(clock * (1.5f + 0.4f * pebbleSeed(index, 2.9f)) + phase * 2.f);
-    mid.x += std::clamp(speed * (slot % 2 ? 26.f : -26.f), -7.f, 7.f); // knocked sideways as it flies
-    float size = kPebbleSize;
-    const float since2 = m_settings.motion ? std::max(0.f, m_time - m_chosenAt) : 2.f; // the one just chosen bounces
-    if (chosen > 0.f) {
-        size *= 1.07f;
-        if (since2 < 0.55f) mid.y -= 9.f * std::exp(-6.f * since2) * std::abs(std::sin(since2 * 17.f));
+    // Knocked about and drifting (updatePebbleBodies).
+    if (index < static_cast<int>(m_bodies.size()) && m_bodyPage == m_page) {
+        mid.x += m_bodies[(size_t)index].x;
+        mid.y += m_bodies[(size_t)index].y;
     }
+    if (pebbleReturning()) // dropping back in from above, with a bounce
+        mid.y -= 720.f * pebbleSpring((m_time - m_returnAt - pebbleReturnDelay(index)) * 0.85f);
+    const float size = kPebbleSize * (chosen > 0.f ? 1.07f : 1.f);
     card = {mid.x - size * 0.5f, mid.y - size * 0.5f + 60.f * (1.f - easeOut(m_intro)), size, size};
     if (pebbleRevealing()) {
         float shownNow = 1.f;
@@ -336,8 +475,6 @@ void CardsActivity::drawPebbles(nxui::Renderer& r) {
         r.drawRect({0.f, 0.f, 1280.f, 720.f},
                    nxui::Color(0.f, 0.f, 0.02f, 1.f - smoothstep(0.08f, 0.5f, m_time - m_revealAt)));
     const bool opening = m_time - m_openAt < kOpenFor && m_startAt > 0;
-    const float move = m_scrollFrom - static_cast<float>(m_screen);
-    const float rolling = m_time - m_scrollAt < 0.5f ? std::clamp(move, -1.f, 1.f) * pebbleSpring(m_time - m_scrollAt) : 0.f;
     // The chosen one is drawn last, over its neighbours.
     for (int pass = 0; pass < 2; ++pass)
         for (int i = 0; i < static_cast<int>(page.size()); ++i) {
@@ -348,13 +485,8 @@ void CardsActivity::drawPebbles(nxui::Renderer& r) {
             const Game& g = page[(size_t)i];
             const float a = base * fade;
             const nxui::Vec2 mid{b.x + b.width * 0.5f, b.y + b.height * 0.5f};
-            const float phase = 6.28318f * pebbleSeed(i, 3.7f);
-            // Hung from their tops: a slow sway, and a swing that dies away after a scroll or a press.
-            const float kicked = m_time - (i == sel() ? std::max(m_scrollAt, m_chosenAt) : m_scrollAt);
-            const float kick = kicked < 1.4f ? std::exp(-3.2f * kicked) * std::sin(kicked * 11.f) : 0.f;
-            const float swing = m_settings.motion
-                ? 0.035f * std::sin(m_decoTime * 1.1f + phase) + kick * (i % 2 ? 0.2f : -0.2f) + rolling * 0.12f : 0.f;
-            const nxui::Vec2 tilt{swing, 0.f};
+            nxui::Vec2 tilt{0.f, 0.f};
+            if (i < static_cast<int>(m_bodies.size())) tilt = {m_bodies[(size_t)i].yaw, m_bodies[(size_t)i].pitch};
             drawOrb(r, g, mid, b.width * 0.5f, b.height * 0.5f, tilt, t > 0.f ? 1.1f : 1.f, a);
             if (t > 0.f && m_orbRing) { // the cursor: a blue ring of light
                 const nxui::Vec2 spot = pebbleSpot(i % kPebbleScreen);
@@ -376,6 +508,7 @@ void CardsActivity::drawPebbleTitle(nxui::Renderer& r, float a) {
         a *= u;
         slide = -90.f * (1.f - u);
     }
+    if (pebbleReturning()) a *= easeOut((m_time - m_returnAt - 0.3f) / 0.5f);
     if (a <= 0.01f || !g) return;
     drawRecentHint(r, a);
     const std::string title = fit(m_fTitle, g->name, 860.f);
@@ -409,6 +542,7 @@ std::array<int, 2> CardsActivity::pebbleTabs() const {
 
 void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
     if (pebbleRevealing()) a *= easeOut((m_time - m_revealAt - 0.2f) / 0.6f);
+    if (pebbleReturning()) a *= easeOut((m_time - m_returnAt) / 0.5f);
     if (a <= 0.001f) return;
     if (classicBar()) {
         drawClassicBar(r, a, true, m_settings.recentsTab ? static_cast<int>(startList().size()) : 0, 0);
@@ -499,43 +633,9 @@ void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
     }
 }
 
-// The Classic battery: nub on the left, a glassy cell filling green from the
-// right; charging, a bolt flashes and a light runs along the charge.
-void CardsActivity::drawClassicBattery(nxui::Renderer& r, const nxui::Rect& b, float a) {
-    const int level = m_battery.empty() ? 0 : std::clamp(std::atoi(m_battery.c_str()), 0, 100);
-    const bool low = level <= 15 && !m_charging;
-    const nxui::Rect body{b.x + 5.f, b.y, b.width - 5.f, b.height};
-    r.drawRoundedRect({b.x, b.y + b.height * 0.27f, 8.f, b.height * 0.46f}, nxui::Color(0.83f, 0.93f, 0.25f, a), 2.5f);
-    r.drawRoundedRect(body, nxui::Color(0.36f, 0.38f, 0.2f, a), 3.f);
-    r.drawGradientRect({body.x + 1.f, body.y + 1.f, body.width - 2.f, body.height * 0.5f},
-                       nxui::Color(0.8f, 0.82f, 0.66f, a), nxui::Color(0.93f, 0.94f, 0.82f, a));
-    const float room = body.width - 2.f, full = room * static_cast<float>(level) / 100.f;
-    const float left = body.x + 1.f + room - full, half = body.height * 0.5f;
-    if (full > 0.5f) {
-        r.drawGradientRect({left, body.y + 1.f, full, half - 1.f},
-                           low ? nxui::Color(1.f, 0.62f, 0.55f, a) : nxui::Color(0.74f, 0.84f, 0.18f, a),
-                           low ? nxui::Color(1.f, 0.86f, 0.8f, a) : nxui::Color(0.93f, 0.97f, 0.66f, a));
-        r.drawGradientRect({left, body.y + half, full, half - 1.f},
-                           low ? nxui::Color(0.9f, 0.18f, 0.12f, a) : nxui::Color(0.3f, 0.7f, 0.03f, a),
-                           low ? nxui::Color(0.6f, 0.05f, 0.02f, a) : nxui::Color(0.19f, 0.52f, 0.f, a));
-    }
-    r.drawRect({body.x + 2.f, body.y + 2.f, body.width - 4.f, 2.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f * a));
-    r.drawRoundedRectOutline(body, nxui::Color(0.85f, 0.9f, 0.6f, 0.65f * a), 3.f, 1.f);
-    if (!m_charging) return;
-    const float t = m_settings.motion ? m_time : 0.f;
-    const float run = std::fmod(t * 0.9f, 1.f); // right to left, as it fills
-    const float sweep = body.x + body.width - 8.f - run * (body.width - 10.f);
-    r.drawRect({sweep, body.y + 2.f, 6.f, body.height - 4.f}, nxui::Color(1.f, 1.f, 1.f, 0.4f * (1.f - run) * a));
-    const float flash = m_settings.motion ? 0.65f + 0.35f * std::sin(t * 7.f) : 1.f;
-    const nxui::Rect zap{body.x + body.width * 0.5f - 11.f, body.y - 1.f, 22.f, body.height + 2.f};
-    switchu::battery_drawing::drawLightningBolt(r, {zap.x + 1.f, zap.y + 1.f, zap.width, zap.height},
-                                                nxui::Color(0.f, 0.15f, 0.f, 0.6f * a), nxui::Color(0.f, 0.f, 0.f, 0.f), 0.f);
-    switchu::battery_drawing::drawLightningBolt(r, zap, nxui::Color(1.f, 1.f, flash, a), nxui::Color(0.f, 0.f, 0.f, 0.f), 0.f);
-}
-
-// The Classic bar: black and glossy, the home icon and the open games in the
-// middle, the time and battery at the right, a blue page corner at the end.
-// On HOME (home = true) it also holds the page tabs, music and settings.
+// The Classic bar: black and glossy, with the home icon and the open games in
+// the middle. On HOME (home = true) it also holds the page tabs, music and
+// settings. Nothing else: no clock, battery or corner bubble.
 void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, bool home, int count, int at) {
     if (a <= 0.001f) return;
     const nxui::Color white(1.f, 1.f, 1.f, a);
@@ -553,20 +653,6 @@ void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, bool home, int co
         const float rad = i == at ? 12.f : 10.f;
         drawOrb(r, pageGames(page)[(size_t)index], {x, 22.f}, rad, rad, {0.f, 0.f}, 1.f, (i == at || !at ? 1.f : 0.6f) * a);
     }
-
-    drawClassicBattery(r, {1150.f, 11.f, 46.f, 22.f}, a);
-    float x = 1140.f;
-    if (m_settings.batteryPct) {
-        x -= measured(m_fPill, m_battery).x;
-        textMid(r, m_fPill, m_battery, x, 22.f, white);
-        x -= 16.f;
-    }
-    textMid(r, m_fPill, m_clock, x - measured(m_fPill, m_clock).x, 22.f, white);
-
-    // The corner bubble (the notifications).
-    if (m_orbShadow) r.drawTexture(m_orbShadow.get(), {1208.f, -44.f, 108.f, 108.f}, kWhite.withAlpha(a));
-    r.drawCircle({1256.f, 6.f}, 44.f, nxui::Color(0.16f, 0.34f, 0.62f, a), 48);
-    if (m_orbGloss) r.drawTexture(m_orbGloss.get(), {1212.f, -38.f, 88.f, 88.f}, kWhite.withAlpha(a));
 
     if (!home) return;
     const std::array<int, 2> tabs = pebbleTabs();
@@ -642,6 +728,7 @@ void CardsActivity::pebbleNavigate(int move, bool up, bool down, bool a, bool b)
     if (to != from) select(to);
     if (a) {
         press(1, sel());
+        kickPebble(sel(), 0.f, 130.f, 0.f, 4.2f);
         pebblePress();
     }
 }
@@ -657,10 +744,6 @@ bool CardsActivity::pebbleTouch(float x, float y) {
         const float first = 640.f - kDotStep * static_cast<float>(recent) * 0.5f; // home and the open games
         if (recent && x > first - 16.f && x < first + kDotStep * (static_cast<float>(recent) + 0.5f)) {
             goStart(static_cast<int>(std::lround((x - first) / kDotStep)));
-            return true;
-        }
-        if (x > 1214.f) {
-            openNotifications();
             return true;
         }
     }

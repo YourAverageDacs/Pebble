@@ -39,7 +39,9 @@ With the **Recents Tab** on, games you opened wait to the right of HOME, newest 
 ### Pebble Settings
 With the Pebble style, **Settings > Pebble Settings** holds everything Pebble's: the status bar (**Pebble** or **Classic**), battery percentage, Recents Tab, the start screen, game art on the page, the start screen's black bar, the unlock animation and the lock screen's border.
 
-**Settings > Quick Tabs** turns L and R on or off and picks the Quick Settings theme (**Default** or **Aero**).
+**Quick Tabs**, in the same place, turns L and R on or off and picks the Quick Settings theme (**Default** or **Aero**).
+
+The **Classic** status bar holds only the home and recents indicator, categories, music and settings. Notifications open with **-**.
 
 Styles are now **Default** and **Pebble**.
 

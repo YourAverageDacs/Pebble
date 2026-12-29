@@ -8862,8 +8862,8 @@ void CardsActivity::buildSettings() {
             [this, save](int) {
                 m_settings.classicBar = !m_settings.classicBar;
                 save();
-            }, "Classic: a black bar with the home icon, open apps, the time and battery"));
-        peb.rows.push_back(flag("Battery percentage", &cards::Settings::batteryPct, "The number beside the battery"));
+            }, "Classic: a black bar with the home icon, open apps, categories, music and settings"));
+        peb.rows.push_back(flag("Battery percentage", &cards::Settings::batteryPct, "Pebble bar: the number beside the battery"));
         peb.rows.push_back(flag("Free space in the bar", &cards::Settings::showFree, "Pebble bar, on HOME"));
         peb.rows.push_back(flag("Temperature in the bar", &cards::Settings::showTemp, "Pebble bar, on HOME"));
         peb.rows.push_back(head("HOME"));
@@ -8895,6 +8895,7 @@ void CardsActivity::buildSettings() {
         m_sheet.push_back(std::move(peb));
     }
 
+    // Quick Tabs: inside Pebble Settings with the Pebble style, its own tab otherwise.
     Section quickTabs{"Quick Tabs", "dots", {}};
     quickTabs.rows.push_back(toggle("L button: Discord", [this]() { return m_settings.buttonL; },
         [this, save]() { m_settings.buttonL = !m_settings.buttonL; save(); }, "Off: pressing L does nothing"));
@@ -8902,8 +8903,17 @@ void CardsActivity::buildSettings() {
         [this, save]() { m_settings.buttonR = !m_settings.buttonR; save(); }, "Off: pressing R does nothing"));
     quickTabs.rows.push_back(choice("Quick Settings theme", [this]() { return std::string(m_settings.quickTheme ? "Aero" : "Default"); },
         [this, save](int) { m_settings.quickTheme = m_settings.quickTheme ? 0 : 1; save(); },
-        "Aero: dark, glassy bubbles"));
-    m_sheet.push_back(std::move(quickTabs));
+        "Aero: dark, glassy water"));
+    if (pebble() && !m_sheet.empty() && m_sheet.back().name == "Pebble Settings") {
+        MenuItem head;
+        head.kind = MenuItem::Header;
+        head.label = "Quick Tabs";
+        auto& rows = m_sheet.back().rows;
+        rows.push_back(std::move(head));
+        for (auto& row : quickTabs.rows) rows.push_back(std::move(row));
+    } else {
+        m_sheet.push_back(std::move(quickTabs));
+    }
 
     Section sound{"Sound", "music", {}};
 #ifdef SWITCHU_MENU
@@ -15118,7 +15128,7 @@ void CardsActivity::drawQuick(nxui::Renderer& r) {
     const float ring = 0.8f + 0.2f * std::sin(m_decoTime * 5.f);
     r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 0.30f * a));
     const nxui::Rect p = quickPanel((1.f - a) * 480.f);
-    const bool aero = m_settings.quickTheme == 1; // Frutiger Aero, dark: glassy water and bubbles
+    const bool aero = m_settings.quickTheme == 1; // Frutiger Aero, dark: glassy water
     // A glass bubble: its colour, light pooled at the foot, a shine on top, a bright rim.
     auto bubble = [&](const nxui::Vec2& c, float rad, const nxui::Color& body, float strength) {
         r.drawCircle(c, rad, body.withAlpha(body.a * strength), 36);
@@ -15135,18 +15145,8 @@ void CardsActivity::drawQuick(nxui::Renderer& r) {
                            nxui::Color(1.f, 1.f, 1.f, 0.f));
     } else {
         frost(r, p, 38.f, nxui::Color(0.01f, 0.09f, 0.14f, 0.8f * a));
-        r.pushClipRect(p);
         r.drawGradientRect({p.x + 3.f, p.y + p.height * 0.55f, p.width - 6.f, p.height * 0.45f - 24.f},
                            nxui::Color(0.f, 0.6f, 0.8f, 0.f), nxui::Color(0.f, 0.62f, 0.66f, 0.2f * a));
-        for (int i = 0; i < 9; ++i) { // bubbles rising behind the glass
-            const float k = std::fmod(0.6180339f * static_cast<float>(i + 1), 1.f);
-            const float t = m_settings.motion ? m_decoTime : 0.f;
-            const float up = std::fmod(k * 1.7f + t * (0.012f + 0.01f * k), 1.f);
-            bubble({p.x + 24.f + k * (p.width - 48.f) + 6.f * std::sin(t * 0.7f + static_cast<float>(i)),
-                    p.y + p.height - up * p.height}, 8.f + 26.f * std::fmod(k * 3.1f, 1.f),
-                   nxui::Color(0.2f, 0.7f, 0.9f, 0.1f), 0.55f * a);
-        }
-        r.popClipRect();
         r.drawRoundedRect({p.x + 12.f, p.y + 4.f, p.width - 24.f, 54.f}, nxui::Color(0.75f, 0.97f, 1.f, 0.11f * a), 27.f);
         r.drawRoundedRectOutline(p, nxui::Color(0.45f, 0.9f, 1.f, 0.55f * a), 38.f, 2.f);
     }

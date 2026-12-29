@@ -120,6 +120,10 @@ void CardsActivity::startForget(const std::string& key) {
     if (!m_startAt) {
         m_startPos = 0.f;
         startHomeAgain();
+        if (!count) { // the last one: HOME comes back to life
+            m_returnAt = m_time;
+            m_bodies.clear();
+        }
     } else { // it slides in from the side it was waiting on
         m_startPos = static_cast<float>(m_startAt) + (was > count ? 1.f : -1.f);
         if (!m_settings.motion) m_startPos = static_cast<float>(m_startAt);
