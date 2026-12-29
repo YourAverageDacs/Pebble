@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
 
 env:
-  HOMENX_BUILD: ${{ github.run_number }}
+  # Old clients compare numeric components. 25-test must see stable as newer.
+  HOMENX_BUILD: ${{ github.run_number == 25 && '25 (rev 1)' || github.run_number }}
 
 permissions:
   contents: write
@@ -154,6 +155,8 @@ jobs:
 
       - name: Test the achievement pack reader
         run: |
+          g++ -std=c++20 -I projects/cards/src tools/test_pebble_profile.cpp -o /tmp/profile_test
+          /tmp/profile_test
           g++ -std=c++20 -I projects/common/include tools/test_achievement_packs.cpp -o /tmp/packs_test
           /tmp/packs_test
 
@@ -246,6 +249,18 @@ jobs:
           rm -rf /tmp/legacy && mkdir -p /tmp/legacy/switch && cp -r switch/CardsNX /tmp/legacy/switch/SwitchU
           (cd /tmp/legacy && zip -r "$GITHUB_WORKSPACE/out/HomeNX-frontend.zip" switch -x 'switch/SwitchU/sounds/*' 'switch/SwitchU/espeak-ng-data/*' 'switch/SwitchU/bin/sphaira.nro')
 
+      - name: Check the on-console update archive
+        run: |
+          set -eu
+          zip=out/HomeNX-frontend.zip
+          unzip -tq "$zip"
+          test "$(stat -c %s "$zip")" -le 268435456
+          for dir in CardsNX SwitchU; do
+            test "$(unzip -p "$zip" "switch/$dir/homenx-build.txt")" = "build $HOMENX_BUILD"
+            unzip -p "$zip" "switch/$dir/bin/menu/main" > /tmp/check-menu
+            cmp /tmp/check-menu dist/frontend/switch/CardsNX/bin/menu/main
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: HomeNX-frontend
@@ -275,6 +290,9 @@ jobs:
           gh release upload latest out/HomeNX-full.zip -R "$R" --clobber
           # The notes start with the version to show (NXToggle reads it: "Update to v2.1").
           if [ -s VERSION ]; then gh release edit latest -R "$GITHUB_REPOSITORY" --notes "v$(head -n1 VERSION | tr -d '\r\n')"; fi
+          # Verify what a client downloads before advertising the new build.
+          gh release download latest -R "$R" -p HomeNX-frontend.zip -D /tmp/verify-update
+          cmp out/HomeNX-frontend.zip /tmp/verify-update/HomeNX-frontend.zip
           # Title last: NXToggle treats "... build N" as "zip N is ready".
           gh release edit latest -R "$GITHUB_REPOSITORY" --title "PebblesNX build $HOMENX_BUILD"
 
@@ -299,7 +317,7 @@ jobs:
   # build (webhooks in the repo's Actions secrets; none set, nothing is sent).
   announce:
     needs: [nro, frontend]
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && !contains(github.event.head_commit.message, '[no announce]')
     runs-on: ubuntu-latest
     permissions:
       contents: read

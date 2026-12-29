@@ -38,9 +38,10 @@ std::vector<std::string> importedPictures() {
 }
 
 // A glass panel.
-void glass(nxui::Renderer& r, const nxui::Rect& b, float radius, float a) {
+void glass(nxui::Renderer& r, const nxui::Rect& b, float radius, float a,
+           nxui::Color surface = nxui::Color(0.03f, 0.09f, 0.2f, 0.58f)) {
     r.drawRoundedRect({b.x, b.y + 5.f, b.width, b.height}, nxui::Color(0.f, 0.02f, 0.08f, 0.28f * a), radius);
-    r.drawRoundedRect(b, nxui::Color(0.03f, 0.09f, 0.2f, 0.58f * a), radius);
+    r.drawRoundedRect(b, surface.withAlpha(surface.a * a), radius);
     r.drawRoundedRect({b.x + 14.f, b.y + 3.f, b.width - 28.f, std::min(26.f, b.height * 0.28f)},
                       nxui::Color(1.f, 1.f, 1.f, 0.07f * a), 13.f);
     r.drawRoundedRectOutline(b, nxui::Color(0.85f, 0.93f, 1.f, 0.28f * a), radius, 1.5f);
@@ -472,8 +473,10 @@ const nxui::Texture* CardsActivity::userPicture(const std::string& id) {
         m_userBgFor = id;
         const Pixels px = readPicture(id.substr(3), 1280);
         auto tex = std::make_unique<nxui::Texture>();
-        if (!px.rgba.empty() && tex->loadFromPixels(app().gpu(), app().renderer(), px.rgba.data(), px.w, px.h))
+        if (!px.rgba.empty() && tex->loadFromPixels(app().gpu(), app().renderer(), px.rgba.data(), px.w, px.h)) {
+            m_userBgTint = profileTint(px.rgba.data(), px.w, px.h);
             m_userBg = std::move(tex);
+        }
     }
     return m_userBg && m_userBg->valid() ? m_userBg.get() : nullptr;
 }
@@ -811,26 +814,40 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
     const nxui::Color white = kWhite.withAlpha(a), pale(0.82f, 0.89f, 0.96f, a);
     const UserWindow window(m_userIn);
     r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 0.48f * a));
-    if (aeroPanels()) aeroPanel(r, window.frame, 38.f, a);
-    else {
-        frost(r, window.frame, 34.f, nxui::Color(0.08f, 0.09f, 0.13f, 0.86f * a));
-        r.drawRoundedRectOutline(window.frame, nxui::Color(1.f, 1.f, 1.f, 0.16f * a), 34.f, 1.5f);
+    const auto background = worn(p, true);
+    const auto* pic = userPicture(p.data.background);
+    auto tint = rgb(background.colour);
+    if (pic) tint = p.data.background.rfind("sd:", 0) == 0 ? m_userBgTint : m_art.at(m_userArtId).backgroundTint;
+    float hue, sat, light;
+    toHsl(tint, hue, sat, light);
+    const bool aero = aeroPanels();
+    const float chroma = std::min(0.78f, sat * 1.1f);
+    const auto surface = hsl(hue, chroma * 0.78f, aero ? 0.17f : 0.105f, 0.74f);
+    const auto& frame = window.frame;
+    const float radius = aero ? 38.f : 34.f;
+    frost(r, frame, radius, hsl(hue, chroma, aero ? 0.31f : 0.205f, 0.91f * a));
+    if (aero) {
+        r.drawGradientRect({frame.x + 3.f, frame.y + frame.height * 0.55f, frame.width - 6.f, frame.height * 0.45f - 24.f},
+                           hsl(hue, chroma, 0.66f, 0.f), hsl(hue, chroma, 0.66f, 0.33f * a));
+        r.drawRoundedRect({frame.x + 12.f, frame.y + 4.f, frame.width - 24.f, 54.f},
+                          hsl(hue, chroma, 0.93f, 0.12f * a), 27.f);
     }
+    r.drawRoundedRectOutline(frame, hsl(hue, chroma, 0.81f, (aero ? 0.72f : 0.44f) * a), radius, 2.f);
     r.setWarp({640.f, 360.f}, window.scale, {0.f, 0.f});
     textMid(r, m_fPill, "Back", 1148.f, 49.f, pale);
     if (!m_picker) {
         textMid(r, m_fTitle, "Users", 42.f, 49.f, white);
         const nxui::Rect canvas{26.f, 86.f, 1228.f, 580.f};
-        if (const nxui::Texture* pic = userPicture(p.data.background)) {
+        if (pic) {
             drawCover(r, pic, canvas, 20.f, kWhite.withAlpha(a));
-            r.drawRoundedRect(canvas, nxui::Color(0.f, 0.02f, 0.08f, 0.22f * a), 20.f);
+            r.drawRoundedRect(canvas, hsl(hue, chroma, 0.09f, 0.20f * a), 20.f);
         } else if (!p.data.background.empty() || m_userTab == 0) {
-            rewardBack(r, canvas, worn(p, true), t, 0.84f * a, window);
+            rewardBack(r, canvas, background, t, 0.84f * a, window);
         }
         const profile::Reward border = worn(p, false);
         const int pts = profile::points(p.data.best), rank = profile::rankOf(pts);
 
-        glass(r, {216.f, 20.f, 848.f, 58.f}, 29.f, a);
+        glass(r, {216.f, 20.f, 848.f, 58.f}, 29.f, a, surface);
         for (int i = 0; i < 4; ++i) {
             const nxui::Rect b = userTabRect(i);
             if (i == m_userTab) r.drawRoundedRect(b, userAccent(0.75f * a), 23.f);
@@ -849,7 +866,7 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
         };
 
         if (m_userTab == 0) { // ---- Me
-            glass(r, {60.f, 100.f, 360.f, 552.f}, 24.f, a);
+            glass(r, {60.f, 100.f, 360.f, 552.f}, 24.f, a, surface);
             const nxui::Vec2 face{240.f, 240.f};
             drawFace(r, p, face, 92.f, a);
             rewardBorder(r, face, 92.f, border, t, a);
@@ -865,15 +882,15 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
             centred(m_fPill, "Change photo", 240.f, 602.f, white);
 
             const auto* most = p.mostPlayed.seconds ? &p.mostPlayed : nullptr;
-            glass(r, {444.f, 100.f, 376.f, 150.f}, 22.f, a);
+            glass(r, {444.f, 100.f, 376.f, 150.f}, 22.f, a, surface);
             textMid(r, m_fBody, "Total play time", 470.f, 136.f, pale);
             textMid(r, m_fTitle, p.counted ? countedTime(p.seconds) : std::string("Counting..."), 470.f, 196.f, white);
-            glass(r, {844.f, 100.f, 376.f, 150.f}, 22.f, a);
+            glass(r, {844.f, 100.f, 376.f, 150.f}, 22.f, a, surface);
             textMid(r, m_fBody, "Most played game", 870.f, 136.f, pale);
             textMid(r, m_fLabel, most ? fit(m_fLabel, most->name, 326.f) : std::string(p.counted ? "Nothing yet" : "Counting..."), 870.f, 182.f, white);
             if (most) textMid(r, m_fBody, countedTime(most->seconds), 870.f, 222.f, pale);
 
-            glass(r, {444.f, 274.f, 776.f, 378.f}, 22.f, a);
+            glass(r, {444.f, 274.f, 776.f, 378.f}, 22.f, a, surface);
             textMid(r, m_fLabel, "Pinned achievements", 470.f, 312.f, white);
             for (size_t i = 0; i < profile::kMaxPins; ++i) {
                 const nxui::Rect card{466.f + 248.f * static_cast<float>(i), 340.f, 236.f, 288.f};
@@ -906,7 +923,7 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
                 const int value = p.data.best[(size_t)i], tier = profile::tierOf(track, value);
                 const bool done = tier == profile::kTiers - 1;
                 const int next = done ? tier : tier + 1;
-                glass(r, b, 18.f, a);
+                glass(r, b, 18.f, a, surface);
                 if (i == m_userRow) r.drawRoundedRectOutline(b, userAccent(a), 18.f, 3.f);
                 drawMedal(r, {b.x + 46.f, b.y + 41.f}, 30.f, tier, a);
                 textMid(r, m_fLabel, track.name, b.x + 94.f, b.y + 28.f, white);
@@ -928,7 +945,7 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
             const char* const kSet[] = {"Log out", "Add a user", "Delete a user", "Reset customizations", "Import backgrounds"};
             for (int i = 0; i < (look ? 4 : 5); ++i) {
                 const nxui::Rect b = userRowRect(i);
-                glass(r, b, 18.f, a);
+                glass(r, b, 18.f, a, surface);
                 if (i == m_userRow) r.drawRoundedRectOutline(b, userAccent(a), 18.f, 3.f);
                 textMid(r, m_fLabel, look ? kLook[i] : kSet[i], b.x + 26.f, b.y + 36.f,
                         !look && i == 2 ? nxui::Color(1.f, 0.55f, 0.5f, a) : white);
@@ -961,7 +978,7 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
             if (m_picker == 1) {
                 rewardBack(r, b, w, t, a, window);
             } else {
-                glass(r, b, 14.f, a);
+                glass(r, b, 14.f, a, surface);
                 const nxui::Vec2 c{b.x + b.width * 0.5f, b.y + 70.f};
                 drawFace(r, p, c, 40.f, a);
                 rewardBorder(r, c, 40.f, w, t, a);

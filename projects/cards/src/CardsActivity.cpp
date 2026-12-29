@@ -427,6 +427,38 @@ void toHsl(const nxui::Color& c, float& h, float& s, float& l) {
     h /= 6.f;
 }
 
+// Profile windows also need light pastels. Sample a bounded grid during decode,
+// grouping neighbouring hues and ignoring transparent pixels and near greys.
+nxui::Color profileTint(const std::uint8_t* pixels, int width, int height) {
+    constexpr int bins = 24;
+    float weights[bins]{}, sums[bins][3]{}, visible = 0.f;
+    const int dx = std::max(1, (width + 63) / 64), dy = std::max(1, (height + 35) / 36);
+    for (int y = dy / 2; y < height; y += dy) {
+        for (int x = dx / 2; x < width; x += dx) {
+            const auto* px = pixels + 4 * (size_t(y) * width + x);
+            if (px[3] < 96) continue;
+            ++visible;
+            const int range = std::max({px[0], px[1], px[2]}) - std::min({px[0], px[1], px[2]});
+            if (range < 10) continue;
+            float h, sat, light;
+            toHsl(nxui::Color(px[0]/255.f, px[1]/255.f, px[2]/255.f), h, sat, light);
+            const int b = static_cast<int>(h * bins + 0.5f) % bins;
+            const float w = std::min(1.f, range / 30.f);
+            weights[b] += w;
+            for (int i = 0; i < 3; ++i) sums[b][i] += w * px[i];
+        }
+    }
+    int best = 0;
+    float score = 0.f;
+    for (int i = 0; i < bins; ++i) {
+        const float n = weights[i] + 0.45f * (weights[(i + bins - 1) % bins] + weights[(i + 1) % bins]);
+        if (n > score) { score = n; best = i; }
+    }
+    if (weights[best] <= 0.f || score < visible * 0.04f) return nxui::Color(0.5f, 0.5f, 0.5f, 1.f);
+    const float d = 255.f * weights[best];
+    return nxui::Color(sums[best][0]/d, sums[best][1]/d, sums[best][2]/d, 1.f);
+}
+
 // A cover's main colour, Material 3's seed: the hue most of its colourful pixels share (grey,
 // black and white ones left out), averaged. a = 0: there's none (a grey cover).
 nxui::Color seedOf(const std::uint8_t* rgba, int w, int h) {
@@ -1636,6 +1668,8 @@ void CardsActivity::worker(int index) {
                       data.size(), ticksMs(armGetSystemTick() - readFinished), done.rgba.capacity());
         if ((job.what == kCard || job.what == kIcon) && !done.rgba.empty() && done.w > 0 && done.h > 0)
             done.seed = seedOf(done.rgba.data(), done.w, done.h);
+        if (job.what == kBackground && !done.rgba.empty() && done.w > 0 && done.h > 0)
+            done.seed = profileTint(done.rgba.data(), done.w, done.h);
         perfLine(artDiagnostic);
         decodeLock.unlock();
         const float took = ticksMs(armGetSystemTick() - jobStart);
@@ -1879,6 +1913,7 @@ void CardsActivity::takeArt() {
         } else if (d.what == kBackground) {
             it->second.bg = std::move(tex);
             it->second.bgKind = d.kind;
+            it->second.backgroundTint = d.seed;
             if (d.id == selected && m_bgId != d.id) {
                 m_bgPrevId = m_bgId;
                 m_bgId = d.id;

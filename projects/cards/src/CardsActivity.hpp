@@ -136,6 +136,7 @@ private:
                kTopMore, kTopCount }; // (kTopMore: SmokeNX's more button)
     struct Art {
         std::unique_ptr<nxui::Texture> card, bg, icon;
+        nxui::Color backgroundTint{0.f, 0.f, 0.f, 0.f};
         ArtKind kind = ArtKind::Banner, bgKind = ArtKind::Banner, iconKind = ArtKind::Icon;
         bool cardAsked = false, bgAsked = false, iconAsked = false;
         std::uint64_t lastAccess = 0, selectedTick = 0;
@@ -778,6 +779,7 @@ private:
     float m_selectIn = 0.f, m_selectScroll = 0.f, m_userIn = 0.f, m_userScroll = 0.f;
     std::unique_ptr<nxui::Texture> m_userBg;
     std::string m_userBgFor;
+    nxui::Color m_userBgTint{0.f, 0.f, 0.f, 0.f};
     std::uint64_t m_userArtId = 0;
     int personAt(AccountUidLike uid) const;
     void loadPeople();
