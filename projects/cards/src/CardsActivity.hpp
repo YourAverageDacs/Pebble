@@ -733,7 +733,7 @@ private:
     bool pebbleRect(int index, nxui::Rect& card, float& chosen, float* fade = nullptr);
     void drawPebbles(nxui::Renderer& r);
     // 3D pebbles: a picture wrapped on a ball under one glass shine, with a cursor ring.
-    std::unique_ptr<nxui::Texture> m_orbGloss, m_orbRing;
+    std::unique_ptr<nxui::Texture> m_orbGloss, m_orbShadow, m_orbRing;
     void makeOrbTextures();
     void drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& mid, float rx, float ry, const nxui::Vec2& tilt,
                  float light, float a);
