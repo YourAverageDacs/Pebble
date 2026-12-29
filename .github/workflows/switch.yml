@@ -7,7 +7,7 @@ on:
 
 env:
   # Old clients compare numeric components. 25-test must see stable as newer.
-  HOMENX_BUILD: ${{ github.run_number == 25 && '25 (rev 1)' || github.run_number }}
+  HOMENX_BUILD: ${{ (github.run_number == 25 || startsWith(github.event.head_commit.message, 'PebblesNX build 25 (rev 1)')) && '25 (rev 1)' || github.run_number }}
 
 permissions:
   contents: write
@@ -255,6 +255,17 @@ jobs:
           zip=out/HomeNX-frontend.zip
           unzip -tq "$zip"
           test "$(stat -c %s "$zip")" -le 268435456
+          python3 - "$zip" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              for path in ("atmosphere/contents/0100000000001000/exefs.nsp",
+                           "switch/CardsNX/bin/menu/main", "switch/CardsNX/bin/menu/main.npdm",
+                           "switch/CardsNX/bin/homenx-toggle.nro", "switch/CardsNX/bin/cardsnx.nro"):
+                  if not archive.getinfo(path).file_size:
+                      raise SystemExit("Empty file: " + path)
+              if sum(item.file_size for item in archive.infolist()) > 512 * 1024 * 1024:
+                  raise SystemExit("Switch extraction limit exceeded")
+          PY
           for dir in CardsNX SwitchU; do
             test "$(unzip -p "$zip" "switch/$dir/homenx-build.txt")" = "build $HOMENX_BUILD"
             unzip -p "$zip" "switch/$dir/bin/menu/main" > /tmp/check-menu
@@ -289,12 +300,14 @@ jobs:
           gh api -X PATCH "repos/$R/releases/assets/$NEXT" -f name=HomeNX-frontend.zip >/dev/null
           gh release upload latest out/HomeNX-full.zip -R "$R" --clobber
           # The notes start with the version to show (NXToggle reads it: "Update to v2.1").
-          if [ -s VERSION ]; then gh release edit latest -R "$GITHUB_REPOSITORY" --notes "v$(head -n1 VERSION | tr -d '\r\n')"; fi
           # Verify what a client downloads before advertising the new build.
+          mkdir -p /tmp/verify-update
           gh release download latest -R "$R" -p HomeNX-frontend.zip -D /tmp/verify-update
           cmp out/HomeNX-frontend.zip /tmp/verify-update/HomeNX-frontend.zip
           # Title last: NXToggle treats "... build N" as "zip N is ready".
-          gh release edit latest -R "$GITHUB_REPOSITORY" --title "PebblesNX build $HOMENX_BUILD"
+          printf 'v%s\n\n' "$(head -n1 VERSION | tr -d '\r\n')" > /tmp/pebbles-notes.md
+          if [ "$HOMENX_BUILD" = '25 (rev 1)' ]; then cat .github/build25.md >> /tmp/pebbles-notes.md; fi
+          gh release edit latest -R "$GITHUB_REPOSITORY" --title "PebblesNX build $HOMENX_BUILD" --notes-file /tmp/pebbles-notes.md
 
       # Other branches: a beta for testers, so a bug is found before everyone gets the build.
       - name: Publish beta
