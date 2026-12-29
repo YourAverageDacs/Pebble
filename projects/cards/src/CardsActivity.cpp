@@ -12586,7 +12586,7 @@ void CardsActivity::draw(nxui::Renderer& r) {
     // Pebble's HOME has no frosted glass of its own: no copy and blur of the frame
     // every frame while things move, unless a panel is up.
     if (startShown() || (pebble() && m_menu.empty() && !m_optOpen && !m_pickOpen && !m_sheetOpen && !m_quickOpen && !m_powerOpen
-                         && !m_dotsOpen && !m_musicOpen && !m_notifOpen && !m_trophyOpen && !m_profileOpen))
+                         && !m_dotsOpen && !m_musicOpen && !m_userOpen && !m_notifOpen && !m_trophyOpen && !m_profileOpen))
         m_frosted = false;
     if (m_frosted) {
         static const bool firstGlass = (startStep("first frosted frame"), true);

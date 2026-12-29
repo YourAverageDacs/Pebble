@@ -352,6 +352,26 @@ void CardsActivity::makeOrbTextures() {
     load(m_orbGloss, gloss);
     load(m_orbShadow, shade);
     load(m_orbRing, ring);
+
+    // Reuse the scratch buffer for the static blue corner lens. Its upper
+    // reflection and bottom glow are independent of the game bubble shader.
+    for (int j = 0; j < n; ++j) {
+        const float y = (j + 0.5f) * 2.f / n - 1.f;
+        for (int i = 0; i < n; ++i) {
+            const float x = (i + 0.5f) * 2.f / n - 1.f;
+            const float d = std::sqrt(x * x + y * y);
+            const float glow = step(0.12f, 1.f, y) * (1.f - 0.45f * x * x);
+            const float reflection = step(0.81f, 0.77f, std::hypot(x - 0.04f, y + 0.60f))
+                                     * step(0.22f, -0.38f, y);
+            const float edge = step(0.78f, 1.f, d);
+            const size_t k = static_cast<size_t>(j * n + i) * 4;
+            gloss[k] = static_cast<std::uint8_t>(42 + 68 * glow + 51 * reflection - 12 * edge);
+            gloss[k + 1] = static_cast<std::uint8_t>(86 + 105 * glow + 45 * reflection - 15 * edge);
+            gloss[k + 2] = static_cast<std::uint8_t>(189 + 64 * glow + 33 * reflection - 8 * edge);
+            gloss[k + 3] = static_cast<std::uint8_t>(255 * step(1.f, 1.f - 3.f / n, d));
+        }
+    }
+    load(m_classicUser, gloss);
 }
 
 // One pebble: a domed 3D bubble with its picture on the front, under the glass
@@ -686,52 +706,64 @@ void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
     }
 }
 
-// The Classic battery: nub on the left, a glassy cell filling green from the
-// right; charging, a thin spark travels from the fill edge toward the nub.
+namespace {
+constexpr float kLensX = 1250.f, kLensY = 16.f, kLensR = 48.f;
+bool classicUserHit(float x, float y) {
+    const float dx = x - kLensX, dy = y - kLensY;
+    return dx * dx + dy * dy <= kLensR * kLensR;
+}
+} // namespace
+
 void CardsActivity::drawClassicBattery(nxui::Renderer& r, const nxui::Rect& b, float a) {
-    const int level = m_battery.empty() ? 0 : std::clamp(std::atoi(m_battery.c_str()), 0, 100);
+    const int level = std::clamp(std::atoi(m_battery.c_str()), 0, 100);
     const bool low = level <= 15 && !m_charging;
-    const nxui::Rect body{b.x + 5.f, b.y, b.width - 5.f, b.height};
-    r.drawRoundedRect({b.x, b.y + b.height * 0.27f, 8.f, b.height * 0.46f}, nxui::Color(0.83f, 0.93f, 0.25f, a), 2.5f);
-    r.drawRoundedRect(body, nxui::Color(0.36f, 0.38f, 0.2f, a), 3.f);
-    r.drawGradientRect({body.x + 1.f, body.y + 1.f, body.width - 2.f, body.height * 0.5f},
-                       nxui::Color(0.8f, 0.82f, 0.66f, a), nxui::Color(0.93f, 0.94f, 0.82f, a));
-    const float room = body.width - 2.f, full = room * static_cast<float>(level) / 100.f;
-    const float left = body.x + 1.f + room - full, half = body.height * 0.5f;
-    if (full > 0.5f) {
-        r.drawGradientRect({left, body.y + 1.f, full, half - 1.f},
-                           low ? nxui::Color(1.f, 0.62f, 0.55f, a) : nxui::Color(0.74f, 0.84f, 0.18f, a),
-                           low ? nxui::Color(1.f, 0.86f, 0.8f, a) : nxui::Color(0.93f, 0.97f, 0.66f, a));
-        r.drawGradientRect({left, body.y + half, full, half - 1.f},
-                           low ? nxui::Color(0.9f, 0.18f, 0.12f, a) : nxui::Color(0.3f, 0.7f, 0.03f, a),
-                           low ? nxui::Color(0.6f, 0.05f, 0.02f, a) : nxui::Color(0.19f, 0.52f, 0.f, a));
+    const float cy = b.y + b.height * 0.5f;
+    const nxui::Rect cell{b.x + 4.f, b.y, b.width - 4.f, b.height};
+    const float room = cell.width - 2.f;
+    const float full = room * level * 0.01f;
+    const float left = cell.x + 1.f + room - full;
+    const float half = cell.height * 0.5f - 1.f;
+    using C = nxui::Color;
+    r.drawRoundedRect({b.x, cy - 5.f, 7.f, 10.f}, C(0.87f, 0.96f, 0.16f, a), 2.f);
+    r.drawRoundedRect(cell, C(0.21f, 0.23f, 0.10f, a), 3.f);
+    r.drawGradientRect({cell.x + 1.f, cell.y + 1.f, room, half},
+                       C(0.61f, 0.60f, 0.40f, a), C(0.37f, 0.35f, 0.21f, a));
+    if (full > 0.f) {
+        r.drawGradientRect({left, cell.y + 1.f, full, half},
+            low ? C(1.f, 0.48f, 0.31f, a) : C(0.68f, 0.83f, 0.12f, a),
+            low ? C(1.f, 0.7f, 0.6f, a) : C(0.88f, 0.96f, 0.4f, a));
+        r.drawGradientRect({left, cy, full, half},
+            low ? C(0.87f, 0.13f, 0.06f, a) : C(0.34f, 0.73f, 0.01f, a),
+            low ? C(0.54f, 0.03f, 0.01f, a) : C(0.16f, 0.49f, 0.02f, a));
     }
-    r.drawRect({body.x + 2.f, body.y + 2.f, body.width - 4.f, 2.f}, nxui::Color(1.f, 1.f, 1.f, 0.45f * a));
-    r.drawRoundedRectOutline(body, nxui::Color(0.85f, 0.9f, 0.6f, 0.65f * a), 3.f, 1.f);
+    r.drawGradientRect({cell.x + 1.f, cell.y + 4.f, room, 4.f}, C(1.f, 1.f, 0.94f, 0.88f*a), C(1.f, 1.f, 0.87f, 0.08f*a));
+    r.drawRoundedRectOutline(cell, C(0.94f, 0.98f, 0.55f, 0.56f*a), 3.f, 1.f);
     if (!m_charging) return;
+
+    // Keep a live arc between the fill edge and the negative terminal.
+    // Two fine strands share endpoints, with a brighter pulse running left.
     const float t = m_settings.motion ? m_time : 0.f;
-    const float stop = body.x + 1.f;
-    const float travel = left - stop;
-    const float phase = m_settings.motion ? std::fmod(t * 2.3f, 1.f) : 0.72f;
-    const float head = std::min(1.f, phase * 1.55f);
-    const float light = (1.f - smoothstep(0.67f, 1.f, phase)) * a;
-    const float cy = body.y + half;
-    nxui::Vec2 prev{left, cy};
-    for (int i = 1; i <= 7; ++i) {
-        const float u = static_cast<float>(i) / 7.f;
-        const float dy = i == 7 ? 0.f : (i % 2 ? 1.f : -1.f) * (2.4f + 1.3f * std::sin(i * 4.f + t * 46.f));
-        const nxui::Vec2 next{left - travel * head * u, cy + dy * std::min(1.f, travel * head / 14.f)};
-        if (prev.x - next.x > 0.01f) {
-            r.drawLine(prev, next, nxui::Color(0.02f, 0.48f, 0.94f, 0.7f * light), 3.f);
-            r.drawLine(prev, next, nxui::Color(1.f, 1.f, 0.95f, light), 1.25f);
+    const float span = left - (b.x + 2.f);
+    const float phase = std::fmod(t * 3.2f, 1.f);
+    const float amplitude = std::min(1.f, span / 18.f);
+    for (int strand = 0; strand < 2; ++strand) {
+        nxui::Vec2 prev{left, cy};
+        for (int i = 1; i <= 6; ++i) {
+            const float u = i / 6.f;
+            const float jitter = std::sin(37.f * t + 4.3f * i + strand * 2.f);
+            const float dy = i == 6 ? 0.f : ((strand ? -2.f : 2.f) + jitter * 2.6f) * amplitude;
+            const nxui::Vec2 next{left - span * u, cy + dy};
+            const float shine = std::max(0.f, 1.f - 4.f * std::abs(u - phase));
+            r.drawLine(prev, next, C(0.95f, 1.f, 0.11f, (0.16f + 0.19f * shine) * a), 3.4f);
+            r.drawLine(prev, next, C(1.f, 1.f, 0.64f + 0.36f * shine, (0.62f + 0.38f * shine) * a), 1.1f);
+            prev = next;
         }
-        prev = next;
     }
-    r.drawCircle(prev, 1.9f, nxui::Color(0.96f, 1.f, 1.f, light), 12);
+    r.drawCircle({b.x + 2.f, cy}, 4.f, C(0.99f, 1.f, 0.26f, (0.45f + 0.28f * phase) * a), 16);
 }
 
 // The Classic bar: black and glossy, with the home icon and the open games in
-// the middle, Users and battery on the left, clock on the right.
+// the middle, clock on the left and the charge and Users on the right.
 void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, int count, int at) {
     if (a <= 0.001f) return;
     const nxui::Color white(1.f, 1.f, 1.f, a);
@@ -751,24 +783,17 @@ void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, int count, int at
     }
 
 
-    textMid(r, m_fPill, m_clock, 1258.f - measured(m_fPill, m_clock).x, 22.f, white);
-    drawClassicBattery(r, {102.f, 11.f, 46.f, 22.f}, a);
-    if (m_settings.batteryPct) textMid(r, m_fPill, m_battery, 160.f, 22.f, white);
+    textMid(r, m_fPill, m_clock, 21.f, 22.f, white);
+    if (m_settings.batteryPct)
+        textMid(r, m_fPill, m_battery, 1123.f - measured(m_fPill, m_battery).x, 22.f, white);
+    drawClassicBattery(r, {1130.f, 10.f, 49.f, 25.f}, a);
 
-    // Shared glass Users shortcut. Personal portraits stay on the account screens.
-    const nxui::Vec2 mid{42.f, 16.f};
-    const nxui::Rect ball{mid.x - 44.f, mid.y - 44.f, 88.f, 88.f};
-    r.drawCircle({mid.x, mid.y + 3.f}, 45.f, nxui::Color(0.f, 0.02f, 0.08f, 0.45f * a), 48);
-    r.drawCircle(mid, 44.f, nxui::Color(0.02f, 0.34f, 0.77f, a), 48);
-    r.drawCircle(mid, 41.f, nxui::Color(0.04f, 0.68f, 0.95f, a), 48);
-    r.drawCircle({mid.x, 24.f}, 31.f, nxui::Color(0.18f, 0.92f, 1.f, 0.48f * a), 40);
-    r.drawRoundedRect({21.f, 32.f, 42.f, 19.f}, nxui::Color(0.f, 0.33f, 0.59f, a), 9.f);
-    r.drawRoundedRect({22.f, 30.f, 40.f, 18.f}, nxui::Color(0.88f, 1.f, 1.f, a), 9.f);
-    r.drawCircle({mid.x, 17.f}, 12.f, nxui::Color(0.f, 0.39f, 0.72f, a), 32);
-    r.drawCircle({mid.x, 16.f}, 10.5f, white, 32);
-    if (m_orbGloss) r.drawTexture(m_orbGloss.get(), ball, kWhite.withAlpha(0.8f * a));
+    const nxui::Rect ball{kLensX - kLensR, kLensY - kLensR, 2.f * kLensR, 2.f * kLensR};
+    r.drawCircle({kLensX, kLensY + 3.f}, kLensR + 1.f, nxui::Color(0.f, 0.02f, 0.08f, 0.42f * a), 48);
+    if (m_classicUser) r.drawTexture(m_classicUser.get(), ball, white);
+    else r.drawCircle({kLensX, kLensY}, kLensR, nxui::Color(0.15f, 0.34f, 0.76f, a), 48);
     if (m_zone == Zone::Top && m_startAt == 0)
-        r.drawRoundedRectOutline({ball.x - 3.f, ball.y - 3.f, 94.f, 94.f}, nxui::Color(0.55f, 0.9f, 1.f, a), 47.f, 3.f);
+        r.drawRoundedRectOutline(ball, nxui::Color(0.55f, 0.9f, 1.f, a), kLensR, 2.f);
 }
 
 // ---------------------------------------------------------------- moving around
@@ -841,7 +866,7 @@ bool CardsActivity::pebbleTouch(float x, float y) {
         goStart(1);
         return true;
     }
-    if (classicBar() && x < 88.f && y < 62.f) { // the user bubble
+    if (classicBar() && classicUserHit(x, y)) { // the user bubble
         openUserPage();
         return true;
     }

@@ -47,12 +47,26 @@ void glass(nxui::Renderer& r, const nxui::Rect& b, float radius, float a) {
 }
 
 // ---- a reward's background
-void rewardBack(nxui::Renderer& r, const nxui::Rect& b, const profile::Reward& w, float t, float a) {
+// Renderer warps vertices, but scissors and touch coordinates stay in screen space.
+struct UserWindow {
+    nxui::Rect frame;
+    float scale;
+    explicit UserWindow(float progress)
+        : frame(scaled(kMusicCard, 0.95f + 0.05f * easeOutBack(progress))), scale(frame.width / 1280.f) {}
+    nxui::Rect clip(const nxui::Rect& b) const {
+        return {640.f + (b.x - 640.f) * scale, 360.f + (b.y - 360.f) * scale, b.width * scale, b.height * scale};
+    }
+    nxui::Vec2 local(float x, float y) const {
+        return {640.f + (x - 640.f) / scale, 360.f + (y - 360.f) / scale};
+    }
+};
+
+void rewardBack(nxui::Renderer& r, const nxui::Rect& b, const profile::Reward& w, float t, float a, const UserWindow& window) {
     r.drawGradientRect(b, rgb(w.colour, a), rgb(w.colour2, a));
     const float k = b.width / 1280.f; // the same picture, small or full screen
     const int rich = w.tier;
     const nxui::Color light(1.f, 1.f, 1.f, 1.f);
-    r.pushClipRect(b);
+    r.pushClipRect(window.clip(b));
     auto at = [&](float x, float y) { return nxui::Vec2{b.x + x * k, b.y + y * b.height / 720.f}; };
     switch (w.pattern) {
     case 0: // ribbons of light
@@ -221,12 +235,16 @@ void CardsActivity::takePeople() {
     for (Person& p : m_people) {
         const auto it = m_playOf.find(uidText(p.uid));
         if (it == m_playOf.end()) continue;
-        p.games = it->second;
+        const auto& stats = it->second;
         p.counted = true;
         p.seconds = 0;
-        for (const auto& g : p.games) p.seconds += g.seconds;
+        p.mostPlayed = {};
+        for (const auto& g : stats) {
+            p.seconds += g.seconds;
+            if (g.seconds > p.mostPlayed.seconds) p.mostPlayed = g;
+        }
         const std::vector<int> before = p.data.best;
-        p.data.keepBest(profile::values(p.games));
+        p.data.keepBest(profile::values(stats));
         p.backgrounds.clear();
         p.borders.clear();
         if (p.data.best != before) savePerson(p);
@@ -620,6 +638,7 @@ void CardsActivity::userLookRow(int row, int dir) {
 }
 
 void CardsActivity::updateUserPage(float dt) {
+    m_userIn = m_settings.motion ? std::min(1.f, m_userIn + dt / 0.26f) : 1.f;
     auto& in = app().input();
     using B = nxui::Button;
     const int me = personAt(m_user);
@@ -704,8 +723,8 @@ const nxui::Rect kPhotoButton{100.f, 576.f, 280.f, 52.f};
 bool CardsActivity::userTouch() {
     auto& in = app().input();
     if (!in.touchUp()) return in.isTouching();
-    const float x = in.touchX(), y = in.touchY();
     if (m_selectOpen) {
+        const float x = in.touchX(), y = in.touchY();
         for (int i = 0; i < static_cast<int>(m_people.size()); ++i) {
             const nxui::Vec2 c = personSpot(i, static_cast<int>(m_people.size()), m_selectScroll);
             if (std::abs(x - c.x) > 100.f || std::abs(y - c.y) > 130.f) continue;
@@ -713,6 +732,15 @@ bool CardsActivity::userTouch() {
             else m_selectAt = i, m_audio.play("navigation");
             break;
         }
+        return true;
+    }
+    const UserWindow window(m_userIn);
+    const auto point = window.local(in.touchX(), in.touchY());
+    const float x = point.x, y = point.y;
+    if (!window.frame.contains(in.touchX(), in.touchY()) || (x > 1126.f && y < 85.f) || (x > 1110.f && y > 667.f)) {
+        if (m_picker) m_picker = 0;
+        else m_userOpen = false;
+        m_audio.play("hide_modal");
         return true;
     }
     const int me = personAt(m_user);
@@ -779,154 +807,159 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
     const int me = personAt(m_user);
     if (me < 0) return;
     Person& p = m_people[(size_t)me];
-    m_userIn = std::min(1.f, m_userIn + 0.07f);
     const float a = easeOut(m_userIn), t = m_settings.motion ? m_decoTime : 0.f;
-    const nxui::Rect screen{0.f, 0.f, 1280.f, 720.f};
     const nxui::Color white = kWhite.withAlpha(a), pale(0.82f, 0.89f, 0.96f, a);
-
-    r.drawRect(screen, nxui::Color(0.01f, 0.04f, 0.14f, a));
-    rewardBack(r, screen, worn(p, true), t, a);
-    if (const nxui::Texture* pic = userPicture(p.data.background)) {
-        drawCover(r, pic, screen, 0.f, kWhite.withAlpha(a));
-        r.drawRect(screen, nxui::Color(0.f, 0.02f, 0.08f, 0.22f * a));
+    const UserWindow window(m_userIn);
+    r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 0.48f * a));
+    if (aeroPanels()) aeroPanel(r, window.frame, 38.f, a);
+    else {
+        frost(r, window.frame, 34.f, nxui::Color(0.08f, 0.09f, 0.13f, 0.86f * a));
+        r.drawRoundedRectOutline(window.frame, nxui::Color(1.f, 1.f, 1.f, 0.16f * a), 34.f, 1.5f);
     }
-    const profile::Reward border = worn(p, false);
-    const int pts = profile::points(p.data.best), rank = profile::rankOf(pts);
+    r.setWarp({640.f, 360.f}, window.scale, {0.f, 0.f});
+    textMid(r, m_fPill, "Back", 1148.f, 49.f, pale);
+    if (!m_picker) {
+        textMid(r, m_fTitle, "Users", 42.f, 49.f, white);
+        const nxui::Rect canvas{26.f, 86.f, 1228.f, 580.f};
+        if (const nxui::Texture* pic = userPicture(p.data.background)) {
+            drawCover(r, pic, canvas, 20.f, kWhite.withAlpha(a));
+            r.drawRoundedRect(canvas, nxui::Color(0.f, 0.02f, 0.08f, 0.22f * a), 20.f);
+        } else if (!p.data.background.empty() || m_userTab == 0) {
+            rewardBack(r, canvas, worn(p, true), t, 0.84f * a, window);
+        }
+        const profile::Reward border = worn(p, false);
+        const int pts = profile::points(p.data.best), rank = profile::rankOf(pts);
 
-    glass(r, {216.f, 20.f, 848.f, 58.f}, 29.f, a);
-    for (int i = 0; i < 4; ++i) {
-        const nxui::Rect b = userTabRect(i);
-        if (i == m_userTab) r.drawRoundedRect(b, userAccent(0.75f * a), 23.f);
-        textMid(r, m_fPill, kUserTabs[i], b.x + (b.width - measured(m_fPill, kUserTabs[i]).x) * 0.5f, b.y + 23.f,
-                kWhite.withAlpha((i == m_userTab ? 1.f : 0.68f) * a));
-    }
-    textMid(r, m_fBody, "L", 190.f, 49.f, pale);
-    textMid(r, m_fBody, "R", 1078.f, 49.f, pale);
+        glass(r, {216.f, 20.f, 848.f, 58.f}, 29.f, a);
+        for (int i = 0; i < 4; ++i) {
+            const nxui::Rect b = userTabRect(i);
+            if (i == m_userTab) r.drawRoundedRect(b, userAccent(0.75f * a), 23.f);
+            textMid(r, m_fPill, kUserTabs[i], b.x + (b.width - measured(m_fPill, kUserTabs[i]).x) * 0.5f, b.y + 23.f,
+                    kWhite.withAlpha((i == m_userTab ? 1.f : 0.68f) * a));
+        }
+        textMid(r, m_fBody, "L", 190.f, 49.f, pale);
+        textMid(r, m_fBody, "R", 1078.f, 49.f, pale);
 
-    auto centred = [&](nxui::Font& font, const std::string& s, float cx, float cy, const nxui::Color& c) {
-        textMid(r, font, s, cx - measured(font, s).x * 0.5f, cy, c);
-    };
-    auto bar = [&](const nxui::Rect& b, float f) {
-        r.drawRoundedRect(b, nxui::Color(1.f, 1.f, 1.f, 0.16f * a), b.height * 0.5f);
-        if (f > 0.01f) r.drawRoundedRect({b.x, b.y, std::max(b.height, b.width * clamp01(f)), b.height}, userAccent(a), b.height * 0.5f);
-    };
+        auto centred = [&](nxui::Font& font, const std::string& s, float cx, float cy, const nxui::Color& c) {
+            textMid(r, font, s, cx - measured(font, s).x * 0.5f, cy, c);
+        };
+        auto bar = [&](const nxui::Rect& b, float f) {
+            r.drawRoundedRect(b, nxui::Color(1.f, 1.f, 1.f, 0.16f * a), b.height * 0.5f);
+            if (f > 0.01f) r.drawRoundedRect({b.x, b.y, std::max(b.height, b.width * clamp01(f)), b.height}, userAccent(a), b.height * 0.5f);
+        };
 
-    if (m_userTab == 0) { // ---- Me
-        glass(r, {60.f, 100.f, 360.f, 552.f}, 24.f, a);
-        const nxui::Vec2 face{240.f, 240.f};
-        drawFace(r, p, face, 92.f, a);
-        rewardBorder(r, face, 92.f, border, t, a);
-        centred(m_fTitle, fit(m_fTitle, p.name, 320.f), 240.f, 390.f, white);
-        drawMedal(r, {170.f, 444.f}, 22.f, rank, a);
-        textMid(r, m_fLabel, std::string(profile::kTierNames[rank]) + " rank", 202.f, 444.f, white);
-        const bool top = rank == profile::kTiers - 1;
-        const int from = profile::kRankAt[rank], to = top ? pts : profile::kRankAt[rank + 1];
-        bar({100.f, 492.f, 280.f, 12.f}, top ? 1.f : static_cast<float>(pts - from) / static_cast<float>(to - from));
-        centred(m_fBody, top ? std::to_string(pts) + " rank points" : std::to_string(pts) + " / " + std::to_string(to) + " rank points",
-                240.f, 530.f, pale);
-        r.drawRoundedRect(kPhotoButton, userAccent(0.8f * a), 26.f);
-        centred(m_fPill, "Change photo", 240.f, 602.f, white);
+        if (m_userTab == 0) { // ---- Me
+            glass(r, {60.f, 100.f, 360.f, 552.f}, 24.f, a);
+            const nxui::Vec2 face{240.f, 240.f};
+            drawFace(r, p, face, 92.f, a);
+            rewardBorder(r, face, 92.f, border, t, a);
+            centred(m_fTitle, fit(m_fTitle, p.name, 320.f), 240.f, 390.f, white);
+            drawMedal(r, {170.f, 444.f}, 22.f, rank, a);
+            textMid(r, m_fLabel, std::string(profile::kTierNames[rank]) + " rank", 202.f, 444.f, white);
+            const bool top = rank == profile::kTiers - 1;
+            const int from = profile::kRankAt[rank], to = top ? pts : profile::kRankAt[rank + 1];
+            bar({100.f, 492.f, 280.f, 12.f}, top ? 1.f : static_cast<float>(pts - from) / static_cast<float>(to - from));
+            centred(m_fBody, top ? std::to_string(pts) + " rank points" : std::to_string(pts) + " / " + std::to_string(to) + " rank points",
+                    240.f, 530.f, pale);
+            r.drawRoundedRect(kPhotoButton, userAccent(0.8f * a), 26.f);
+            centred(m_fPill, "Change photo", 240.f, 602.f, white);
 
-        const profile::GameStat* most = nullptr;
-        for (const auto& g : p.games)
-            if (g.seconds && (!most || g.seconds > most->seconds)) most = &g;
-        glass(r, {444.f, 100.f, 376.f, 150.f}, 22.f, a);
-        textMid(r, m_fBody, "Total play time", 470.f, 136.f, pale);
-        textMid(r, m_fTitle, p.counted ? countedTime(p.seconds) : std::string("Counting..."), 470.f, 196.f, white);
-        glass(r, {844.f, 100.f, 376.f, 150.f}, 22.f, a);
-        textMid(r, m_fBody, "Most played game", 870.f, 136.f, pale);
-        textMid(r, m_fLabel, most ? fit(m_fLabel, most->name, 326.f) : std::string(p.counted ? "Nothing yet" : "Counting..."), 870.f, 182.f, white);
-        if (most) textMid(r, m_fBody, countedTime(most->seconds), 870.f, 222.f, pale);
+            const auto* most = p.mostPlayed.seconds ? &p.mostPlayed : nullptr;
+            glass(r, {444.f, 100.f, 376.f, 150.f}, 22.f, a);
+            textMid(r, m_fBody, "Total play time", 470.f, 136.f, pale);
+            textMid(r, m_fTitle, p.counted ? countedTime(p.seconds) : std::string("Counting..."), 470.f, 196.f, white);
+            glass(r, {844.f, 100.f, 376.f, 150.f}, 22.f, a);
+            textMid(r, m_fBody, "Most played game", 870.f, 136.f, pale);
+            textMid(r, m_fLabel, most ? fit(m_fLabel, most->name, 326.f) : std::string(p.counted ? "Nothing yet" : "Counting..."), 870.f, 182.f, white);
+            if (most) textMid(r, m_fBody, countedTime(most->seconds), 870.f, 222.f, pale);
 
-        glass(r, {444.f, 274.f, 776.f, 378.f}, 22.f, a);
-        textMid(r, m_fLabel, "Pinned achievements", 470.f, 312.f, white);
-        for (size_t i = 0; i < profile::kMaxPins; ++i) {
-            const nxui::Rect card{466.f + 248.f * static_cast<float>(i), 340.f, 236.f, 288.f};
-            r.drawRoundedRect(card, nxui::Color(1.f, 1.f, 1.f, 0.09f * a), 18.f);
-            const float cx = card.x + card.width * 0.5f;
-            int at = -1;
-            for (size_t k = 0; i < p.data.pins.size() && k < profile::tracks().size(); ++k)
-                if (p.data.pins[i] == profile::tracks()[k].id) at = static_cast<int>(k);
-            if (at < 0) {
-                centred(m_fBody, "Empty", cx, card.y + 126.f, pale);
-                centred(m_fBody, "Pin in Achievements", cx, card.y + 160.f, pale);
-                continue;
+            glass(r, {444.f, 274.f, 776.f, 378.f}, 22.f, a);
+            textMid(r, m_fLabel, "Pinned achievements", 470.f, 312.f, white);
+            for (size_t i = 0; i < profile::kMaxPins; ++i) {
+                const nxui::Rect card{466.f + 248.f * static_cast<float>(i), 340.f, 236.f, 288.f};
+                r.drawRoundedRect(card, nxui::Color(1.f, 1.f, 1.f, 0.09f * a), 18.f);
+                const float cx = card.x + card.width * 0.5f;
+                int at = -1;
+                for (size_t k = 0; i < p.data.pins.size() && k < profile::tracks().size(); ++k)
+                    if (p.data.pins[i] == profile::tracks()[k].id) at = static_cast<int>(k);
+                if (at < 0) {
+                    centred(m_fBody, "Empty", cx, card.y + 126.f, pale);
+                    centred(m_fBody, "Pin in Achievements", cx, card.y + 160.f, pale);
+                    continue;
+                }
+                const profile::Track& track = profile::tracks()[(size_t)at];
+                const int tier = profile::tierOf(track, p.data.best[(size_t)at]);
+                drawMedal(r, {cx, card.y + 84.f}, 52.f, tier, a);
+                centred(m_fLabel, fit(m_fLabel, track.name, 216.f), cx, card.y + 176.f, white);
+                centred(m_fBody, tier < 0 ? "Not earned yet" : profile::kTierNames[tier], cx, card.y + 214.f, userAccent(a));
+                centred(m_fBody, std::to_string(p.data.best[(size_t)at]) + " " + track.unit, cx, card.y + 248.f, pale);
             }
-            const profile::Track& track = profile::tracks()[(size_t)at];
-            const int tier = profile::tierOf(track, p.data.best[(size_t)at]);
-            drawMedal(r, {cx, card.y + 84.f}, 52.f, tier, a);
-            centred(m_fLabel, fit(m_fLabel, track.name, 216.f), cx, card.y + 176.f, white);
-            centred(m_fBody, tier < 0 ? "Not earned yet" : profile::kTierNames[tier], cx, card.y + 214.f, userAccent(a));
-            centred(m_fBody, std::to_string(p.data.best[(size_t)at]) + " " + track.unit, cx, card.y + 248.f, pale);
-        }
-    } else if (m_userTab == 1) { // ---- Achievements
-        const int count = static_cast<int>(profile::tracks().size());
-        const float want = static_cast<float>(std::clamp(m_userRow - 2, 0, count - 6));
-        m_userScroll += (want - m_userScroll) * (m_settings.motion ? 0.25f : 1.f);
-        r.pushClipRect({0.f, 94.f, 1280.f, 564.f});
-        for (int i = 0; i < count; ++i) {
-            const nxui::Rect b = trackRect(i, m_userScroll);
-            if (b.y > 660.f || b.y + b.height < 90.f) continue;
-            const profile::Track& track = profile::tracks()[(size_t)i];
-            const int value = p.data.best[(size_t)i], tier = profile::tierOf(track, value);
-            const bool done = tier == profile::kTiers - 1;
-            const int next = done ? tier : tier + 1;
-            glass(r, b, 18.f, a);
-            if (i == m_userRow) r.drawRoundedRectOutline(b, userAccent(a), 18.f, 3.f);
-            drawMedal(r, {b.x + 46.f, b.y + 41.f}, 30.f, tier, a);
-            textMid(r, m_fLabel, track.name, b.x + 94.f, b.y + 28.f, white);
-            textMid(r, m_fBody, track.about, b.x + 94.f, b.y + 59.f, pale);
-            textMid(r, m_fBody, tier < 0 ? "Locked" : profile::kTierNames[tier], b.x + 500.f, b.y + 28.f, userAccent(a));
-            if (p.data.pinned(track.id)) textMid(r, m_fBody, "PINNED", b.x + 500.f, b.y + 59.f, white);
-            bar({b.x + 640.f, b.y + 22.f, 240.f, 12.f}, static_cast<float>(value) / static_cast<float>(track.at[(size_t)next]));
-            textMid(r, m_fBody, std::to_string(value) + " / " + std::to_string(track.at[(size_t)next]) + " " + track.unit,
-                    b.x + 640.f, b.y + 59.f, pale);
-            const std::string prize = done ? std::string("Complete")
-                                           : std::string(profile::givesBackground(next) ? (profile::givesBorder(next) ? "Both" : "Background") : "Border")
-                                                 + "  +" + std::to_string(profile::kTierPoints[next]);
-            textMid(r, m_fBody, prize, b.x + b.width - 20.f - measured(m_fBody, prize).x, b.y + 41.f, pale);
-        }
-        r.popClipRect();
-    } else { // ---- Customization and Settings
-        const bool look = m_userTab == 2;
-        const char* const kLook[] = {"Background", "Profile border", "Accent colour", "Profile photo"};
-        const char* const kSet[] = {"Log out", "Add a user", "Delete a user", "Reset customizations", "Import backgrounds"};
-        for (int i = 0; i < (look ? 4 : 5); ++i) {
-            const nxui::Rect b = userRowRect(i);
-            glass(r, b, 18.f, a);
-            if (i == m_userRow) r.drawRoundedRectOutline(b, userAccent(a), 18.f, 3.f);
-            textMid(r, m_fLabel, look ? kLook[i] : kSet[i], b.x + 26.f, b.y + 36.f,
-                    !look && i == 2 ? nxui::Color(1.f, 0.55f, 0.5f, a) : white);
-            std::string value;
-            if (look && i == 0) {
-                value = "Pebble Blue";
-                for (const auto& w : rewardList(p, true))
-                    if (w.id == p.data.background) value = w.name;
-            } else if (look && i == 1) value = border.name;
-            else if (look && i == 2) {
-                value = p.data.accent.empty() ? kAccentNames[0] : "Custom";
-                for (int j = 0; j < static_cast<int>(std::size(kProfileAccents)); ++j)
-                    if (p.data.accent == profileHex(j)) value = kAccentNames[j];
+        } else if (m_userTab == 1) { // ---- Achievements
+            const int count = static_cast<int>(profile::tracks().size());
+            const float want = static_cast<float>(std::clamp(m_userRow - 2, 0, count - 6));
+            m_userScroll += (want - m_userScroll) * (m_settings.motion ? 0.25f : 1.f);
+            r.pushClipRect(window.clip({26.f, 94.f, 1228.f, 564.f}));
+            for (int i = 0; i < count; ++i) {
+                const nxui::Rect b = trackRect(i, m_userScroll);
+                if (b.y > 660.f || b.y + b.height < 90.f) continue;
+                const profile::Track& track = profile::tracks()[(size_t)i];
+                const int value = p.data.best[(size_t)i], tier = profile::tierOf(track, value);
+                const bool done = tier == profile::kTiers - 1;
+                const int next = done ? tier : tier + 1;
+                glass(r, b, 18.f, a);
+                if (i == m_userRow) r.drawRoundedRectOutline(b, userAccent(a), 18.f, 3.f);
+                drawMedal(r, {b.x + 46.f, b.y + 41.f}, 30.f, tier, a);
+                textMid(r, m_fLabel, track.name, b.x + 94.f, b.y + 28.f, white);
+                textMid(r, m_fBody, track.about, b.x + 94.f, b.y + 59.f, pale);
+                textMid(r, m_fBody, tier < 0 ? "Locked" : profile::kTierNames[tier], b.x + 500.f, b.y + 28.f, userAccent(a));
+                if (p.data.pinned(track.id)) textMid(r, m_fBody, "PINNED", b.x + 500.f, b.y + 59.f, white);
+                bar({b.x + 640.f, b.y + 22.f, 240.f, 12.f}, static_cast<float>(value) / static_cast<float>(track.at[(size_t)next]));
+                textMid(r, m_fBody, std::to_string(value) + " / " + std::to_string(track.at[(size_t)next]) + " " + track.unit,
+                        b.x + 640.f, b.y + 59.f, pale);
+                const std::string prize = done ? std::string("Complete")
+                                               : std::string(profile::givesBackground(next) ? (profile::givesBorder(next) ? "Both" : "Background") : "Border")
+                                                     + "  +" + std::to_string(profile::kTierPoints[next]);
+                textMid(r, m_fBody, prize, b.x + b.width - 20.f - measured(m_fBody, prize).x, b.y + 41.f, pale);
             }
-            if (value.empty()) continue;
-            value = fit(m_fBody, value, 380.f);
-            const float right = b.x + b.width - (i == 2 ? 72.f : 26.f);
-            textMid(r, m_fBody, value, right - measured(m_fBody, value).x, b.y + 36.f, pale);
-            if (look && i == 2) r.drawCircle({b.x + b.width - 42.f, b.y + 36.f}, 18.f, userAccent(a), 32);
+            r.popClipRect();
+        } else { // ---- Customization and Settings
+            const bool look = m_userTab == 2;
+            const char* const kLook[] = {"Background", "Profile border", "Accent colour", "Profile photo"};
+            const char* const kSet[] = {"Log out", "Add a user", "Delete a user", "Reset customizations", "Import backgrounds"};
+            for (int i = 0; i < (look ? 4 : 5); ++i) {
+                const nxui::Rect b = userRowRect(i);
+                glass(r, b, 18.f, a);
+                if (i == m_userRow) r.drawRoundedRectOutline(b, userAccent(a), 18.f, 3.f);
+                textMid(r, m_fLabel, look ? kLook[i] : kSet[i], b.x + 26.f, b.y + 36.f,
+                        !look && i == 2 ? nxui::Color(1.f, 0.55f, 0.5f, a) : white);
+                std::string value;
+                if (look && i == 0) {
+                    value = "Pebble Blue";
+                    for (const auto& w : rewardList(p, true))
+                        if (w.id == p.data.background) value = w.name;
+                } else if (look && i == 1) value = border.name;
+                else if (look && i == 2) {
+                    value = p.data.accent.empty() ? kAccentNames[0] : "Custom";
+                    for (int j = 0; j < static_cast<int>(std::size(kProfileAccents)); ++j)
+                        if (p.data.accent == profileHex(j)) value = kAccentNames[j];
+                }
+                if (value.empty()) continue;
+                value = fit(m_fBody, value, 380.f);
+                const float right = b.x + b.width - (i == 2 ? 72.f : 26.f);
+                textMid(r, m_fBody, value, right - measured(m_fBody, value).x, b.y + 36.f, pale);
+                if (look && i == 2) r.drawCircle({b.x + b.width - 42.f, b.y + 36.f}, 18.f, userAccent(a), 32);
+            }
         }
-    }
-
-
-    if (m_picker) { // the rewards, four to a row
+        drawHints(r, 1240.f, 694.f, {{"A", m_userTab == 1 ? "Pin" : "Select"}, {"B", "Back"}}, a);
+    } else { // the rewards, four to a row
         const auto& list = rewardList(p, m_picker == 1);
         const int first = std::max(0, m_pickerAt / 4 - 1);
-        r.drawRect(screen, nxui::Color(0.f, 0.02f, 0.07f, 0.88f * a));
         textMid(r, m_fTitle, m_picker == 1 ? "Background" : "Profile border", 84.f, 58.f, white);
         for (int i = first * 4; i < std::min(static_cast<int>(list.size()), first * 4 + 12); ++i) {
             const profile::Reward& w = list[(size_t)i];
             const nxui::Rect b = tileRect(i, first);
             if (m_picker == 1) {
-                rewardBack(r, b, w, t, a);
+                rewardBack(r, b, w, t, a, window);
             } else {
                 glass(r, b, 14.f, a);
                 const nxui::Vec2 c{b.x + b.width * 0.5f, b.y + 70.f};
@@ -941,7 +974,6 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
             if (i == m_pickerAt) r.drawRoundedRectOutline({b.x - 4.f, b.y - 4.f, b.width + 8.f, b.height + 8.f}, userAccent(a), 16.f, 4.f);
         }
         drawHints(r, 1240.f, 694.f, {{"A", "Use it"}, {"B", "Back"}}, a);
-    } else {
-        drawHints(r, 1240.f, 694.f, {{"A", m_userTab == 1 ? "Pin" : "Select"}, {"B", "Back"}}, a);
     }
+    r.clearWarp();
 }

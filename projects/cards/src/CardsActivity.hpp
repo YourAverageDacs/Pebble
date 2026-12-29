@@ -736,7 +736,7 @@ private:
     bool pebbleRect(int index, nxui::Rect& card, float& chosen, float* fade = nullptr);
     void drawPebbles(nxui::Renderer& r);
     // 3D pebbles: a picture wrapped on a ball under one glass shine, with a cursor ring.
-    std::unique_ptr<nxui::Texture> m_orbGloss, m_orbShadow, m_orbRing;
+    std::unique_ptr<nxui::Texture> m_orbGloss, m_orbShadow, m_orbRing, m_classicUser;
     void makeOrbTextures();
     void drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& mid, float rx, float ry, const nxui::Vec2& tilt,
                  float light, float a);
@@ -766,7 +766,7 @@ private:
         profile::Data data;
         // Rebuild only after a stats refresh, import or account reload.
         mutable std::vector<profile::Reward> backgrounds, borders;
-        std::vector<profile::GameStat> games;
+        profile::GameStat mostPlayed{};
         std::uint64_t seconds = 0;
         bool counted = false;
     };

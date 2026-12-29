@@ -229,6 +229,7 @@ void CardsActivity::updateStartInput(float dt) {
     const int count = static_cast<int>(startList().size());
     const float tipX = kStartPage.x + kStartPage.width + m_startPeel.pull.x, tipY = kStartPage.y + m_startPeel.pull.y;
     const bool atCorner = in.touchDown() && in.touchY() >= kStartPage.y
+                          && !(classicBar() && classicUserHit(in.touchX(), in.touchY()))
                           && std::hypot(in.touchX() - tipX, in.touchY() - tipY) < 230.f
                           && !kStartGear.contains(in.touchX(), in.touchY()) && !kStartCard.contains(in.touchX(), in.touchY());
     peelFinger(m_startPeel, kStartPage, in, dt, atCorner);
@@ -248,7 +249,7 @@ void CardsActivity::updateStartInput(float dt) {
         }
         if (std::abs(dx) < 24.f && std::abs(dy) < 24.f) {
             const float first = 640.f - kDotStep * static_cast<float>(count) * 0.5f; // the home icon
-            if (classicBar() && x < 88.f && y < 62.f) { // the user bubble
+            if (classicBar() && classicUserHit(x, y)) { // the user bubble
                 openUserPage();
             } else if (y < 50.f) {
                 if (x > first - 24.f && x < first + kDotStep * (count + 0.5f))
