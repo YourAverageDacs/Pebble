@@ -180,20 +180,13 @@ inline std::vector<Reward> rewards(bool background, const std::vector<int>& best
 }
 
 // ---- one user's saved page
-inline constexpr int kStickerKinds = 10;
-inline constexpr const char* kStickerNames[kStickerKinds] = {"Star", "Heart", "Pebble", "Crown", "Bolt", "Music", "Moon", "Flower", "Paw", "Controller"};
-inline constexpr size_t kMaxStickers = 24, kMaxPins = 3;
-
-struct Sticker {
-    int kind = 0, x = 640, y = 360, size = 64;
-};
+inline constexpr size_t kMaxPins = 3;
 
 struct Data {
     std::string background, border; // reward ids, "sd:<path>" or "art:<title id>"
     std::string accent;             // six HEX digits, "" = Pebble's blue
     std::string photo;              // a picture on the SD card, "" = the account's
     std::vector<std::string> pins;  // "<track id>"
-    std::vector<Sticker> stickers;
     std::vector<int> best;          // each track's best value: ranks never drop
 
     void keepBest(const std::vector<int>& now) {
@@ -213,13 +206,11 @@ struct Data {
         border.clear();
         accent.clear();
         photo.clear();
-        stickers.clear();
     }
     std::string save() const {
         std::ostringstream out;
         out << "background=" << background << "\nborder=" << border << "\naccent=" << accent << "\nphoto=" << photo << "\n";
         for (const auto& p : pins) out << "pin=" << p << "\n";
-        for (const Sticker& s : stickers) out << "sticker=" << s.kind << "," << s.x << "," << s.y << "," << s.size << "\n";
         for (size_t i = 0; i < best.size() && i < tracks().size(); ++i) out << "best=" << tracks()[i].id << ":" << best[i] << "\n";
         return out.str();
     }
@@ -239,15 +230,6 @@ struct Data {
             else if (key == "photo") d.photo = v;
             else if (key == "pin") {
                 if (!d.pinned(v) && d.pins.size() < kMaxPins) d.pins.push_back(v);
-            } else if (key == "sticker") {
-                Sticker s;
-                if (d.stickers.size() < kMaxStickers && std::sscanf(v.c_str(), "%d,%d,%d,%d", &s.kind, &s.x, &s.y, &s.size) == 4) {
-                    s.kind = std::clamp(s.kind, 0, kStickerKinds - 1);
-                    s.x = std::clamp(s.x, 0, 1280);
-                    s.y = std::clamp(s.y, 0, 720);
-                    s.size = std::clamp(s.size, 32, 160);
-                    d.stickers.push_back(s);
-                }
             } else if (key == "best") {
                 const size_t colon = v.find(':');
                 if (colon == std::string::npos) continue;

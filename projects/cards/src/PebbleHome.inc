@@ -90,7 +90,7 @@ bool CardsActivity::pebbleLive() const {
 
 // Still on the way somewhere: every frame is wanted.
 bool CardsActivity::pebbleMoving() const {
-    return pebble() && m_settings.motion && (pebbleRevealing() || pebbleReturning() || m_time - m_scrollAt < 0.8f);
+    return pebble() && m_settings.motion && (pebbleReturning() || (classicBar() && m_charging) || m_time - m_scrollAt < 0.8f);
 }
 
 // The screenful springs up or down to the one holding the chosen game.
@@ -259,8 +259,8 @@ void CardsActivity::updatePebbleBodies(float dt) {
 
 // The stock picture, bent gently so its band of light rolls like water. A second,
 // faint copy moving at another pace lets light drift across the band.
-void CardsActivity::drawPebbleSky(nxui::Renderer& r) {
-    if (const nxui::Texture* wall = wallFrame()) { // your own picture or GIF
+void CardsActivity::drawPebbleSky(nxui::Renderer& r, bool stock) {
+    if (const nxui::Texture* wall = stock ? nullptr : wallFrame()) { // your own picture or GIF
         drawCover(r, wall, {0.f, 0.f, 1280.f, 720.f}, 0.f, kWhite);
         return;
     }
@@ -271,7 +271,7 @@ void CardsActivity::drawPebbleSky(nxui::Renderer& r) {
     const bool moving = m_settings.motion && m_settings.bgMotion;
     const float time = moving ? m_decoTime : 0.f;
     const float move = moving ? 1.f : 0.f;
-    const float scroll = m_screenPos * 0.012f; // the water follows the scrolling, a little
+    const float scroll = stock ? 0.f : m_screenPos * 0.012f; // the water follows the scrolling, a little
     constexpr float turn = 6.28318f;
     // How much a point moves: the sky hardly, the band of light fully, the very edges not.
     auto weight = [](float x, float y) {
@@ -521,11 +521,6 @@ bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen, float
         if (fade) *fade *= clamp01(since2 * 6.f);
     }
     card = {mid.x - size * 0.5f, mid.y - size * 0.5f + 60.f * (1.f - easeOut(m_intro)), size, size};
-    if (pebbleRevealing()) {
-        float shownNow = 1.f;
-        pebbleReveal(slot, card, shownNow);
-        if (fade) *fade *= shownNow;
-    }
     return true;
 }
 
@@ -537,9 +532,6 @@ void CardsActivity::drawPebbles(nxui::Renderer& r) {
         return;
     }
     const float base = easeOut(m_intro) * othersAlpha();
-    if (pebbleRevealing() && m_settings.unlockAnim == 5) // Classic: the screen comes up from black
-        r.drawRect({0.f, 0.f, 1280.f, 720.f},
-                   nxui::Color(0.f, 0.f, 0.02f, 1.f - smoothstep(0.08f, 0.5f, m_time - m_revealAt)));
     const bool opening = m_time - m_openAt < kOpenFor && m_startAt > 0;
     // The chosen one is drawn last, over its neighbours.
     for (int pass = 0; pass < 2; ++pass)
@@ -569,11 +561,6 @@ void CardsActivity::drawPebbles(nxui::Renderer& r) {
 void CardsActivity::drawPebbleTitle(nxui::Renderer& r, float a) {
     const Game* g = current();
     float slide = 0.f;
-    if (pebbleRevealing()) {
-        const float u = easeOut((m_time - m_revealAt - 0.25f) / 0.6f);
-        a *= u;
-        slide = -90.f * (1.f - u);
-    }
     if (pebbleReturning()) a *= easeOut((m_time - m_returnAt - 0.3f) / 0.5f);
     if (a <= 0.01f || !g) return;
     drawRecentHint(r, a);
@@ -608,7 +595,6 @@ std::array<int, 2> CardsActivity::pebbleTabs() const {
 }
 
 void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
-    if (pebbleRevealing()) a *= easeOut((m_time - m_revealAt - 0.2f) / 0.6f);
     if (pebbleReturning()) a *= easeOut((m_time - m_returnAt) / 0.5f);
     if (a <= 0.001f) return;
     if (classicBar()) {
@@ -701,7 +687,7 @@ void CardsActivity::drawPebbleTop(nxui::Renderer& r, float a) {
 }
 
 // The Classic battery: nub on the left, a glassy cell filling green from the
-// right; charging, a bolt flashes and a light runs along the charge.
+// right; charging, a thin spark travels from the fill edge toward the nub.
 void CardsActivity::drawClassicBattery(nxui::Renderer& r, const nxui::Rect& b, float a) {
     const int level = m_battery.empty() ? 0 : std::clamp(std::atoi(m_battery.c_str()), 0, 100);
     const bool low = level <= 15 && !m_charging;
@@ -724,18 +710,28 @@ void CardsActivity::drawClassicBattery(nxui::Renderer& r, const nxui::Rect& b, f
     r.drawRoundedRectOutline(body, nxui::Color(0.85f, 0.9f, 0.6f, 0.65f * a), 3.f, 1.f);
     if (!m_charging) return;
     const float t = m_settings.motion ? m_time : 0.f;
-    const float run = std::fmod(t * 0.9f, 1.f); // right to left, as it fills
-    const float sweep = body.x + body.width - 8.f - run * (body.width - 10.f);
-    r.drawRect({sweep, body.y + 2.f, 6.f, body.height - 4.f}, nxui::Color(1.f, 1.f, 1.f, 0.4f * (1.f - run) * a));
-    const float flash = m_settings.motion ? 0.65f + 0.35f * std::sin(t * 7.f) : 1.f;
-    const nxui::Rect zap{body.x + body.width * 0.5f - 11.f, body.y - 1.f, 22.f, body.height + 2.f};
-    switchu::battery_drawing::drawLightningBolt(r, {zap.x + 1.f, zap.y + 1.f, zap.width, zap.height},
-                                                nxui::Color(0.f, 0.15f, 0.f, 0.6f * a), nxui::Color(0.f, 0.f, 0.f, 0.f), 0.f);
-    switchu::battery_drawing::drawLightningBolt(r, zap, nxui::Color(1.f, 1.f, flash, a), nxui::Color(0.f, 0.f, 0.f, 0.f), 0.f);
+    const float stop = body.x + 1.f;
+    const float travel = left - stop;
+    const float phase = m_settings.motion ? std::fmod(t * 2.3f, 1.f) : 0.72f;
+    const float head = std::min(1.f, phase * 1.55f);
+    const float light = (1.f - smoothstep(0.67f, 1.f, phase)) * a;
+    const float cy = body.y + half;
+    nxui::Vec2 prev{left, cy};
+    for (int i = 1; i <= 7; ++i) {
+        const float u = static_cast<float>(i) / 7.f;
+        const float dy = i == 7 ? 0.f : (i % 2 ? 1.f : -1.f) * (2.4f + 1.3f * std::sin(i * 4.f + t * 46.f));
+        const nxui::Vec2 next{left - travel * head * u, cy + dy * std::min(1.f, travel * head / 14.f)};
+        if (prev.x - next.x > 0.01f) {
+            r.drawLine(prev, next, nxui::Color(0.02f, 0.48f, 0.94f, 0.7f * light), 3.f);
+            r.drawLine(prev, next, nxui::Color(1.f, 1.f, 0.95f, light), 1.25f);
+        }
+        prev = next;
+    }
+    r.drawCircle(prev, 1.9f, nxui::Color(0.96f, 1.f, 1.f, light), 12);
 }
 
 // The Classic bar: black and glossy, with the home icon and the open games in
-// the middle and the clock and battery at the right. Nothing else.
+// the middle, Users and battery on the left, clock on the right.
 void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, int count, int at) {
     if (a <= 0.001f) return;
     const nxui::Color white(1.f, 1.f, 1.f, a);
@@ -755,25 +751,21 @@ void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, int count, int at
     }
 
 
-    drawClassicBattery(r, {1134.f, 11.f, 46.f, 22.f}, a);
-    float x = 1122.f;
-    if (m_settings.batteryPct) {
-        x -= measured(m_fPill, m_battery).x;
-        textMid(r, m_fPill, m_battery, x, 22.f, white);
-        x -= 16.f;
-    }
-    textMid(r, m_fPill, m_clock, x - measured(m_fPill, m_clock).x, 22.f, white);
+    textMid(r, m_fPill, m_clock, 1258.f - measured(m_fPill, m_clock).x, 22.f, white);
+    drawClassicBattery(r, {102.f, 11.f, 46.f, 22.f}, a);
+    if (m_settings.batteryPct) textMid(r, m_fPill, m_battery, 160.f, 22.f, white);
 
-    // Who's playing: a big bubble hanging from the top corner, their photo in it.
-    const nxui::Vec2 mid{1238.f, 16.f};
+    // Shared glass Users shortcut. Personal portraits stay on the account screens.
+    const nxui::Vec2 mid{42.f, 16.f};
     const nxui::Rect ball{mid.x - 44.f, mid.y - 44.f, 88.f, 88.f};
     r.drawCircle({mid.x, mid.y + 3.f}, 45.f, nxui::Color(0.f, 0.02f, 0.08f, 0.45f * a), 48);
-    r.drawCircle(mid, 44.f, nxui::Color(0.25f, 0.47f, 0.74f, a), 48);
-    const nxui::Rect face{mid.x - 27.f, 3.f, 54.f, 54.f};
-    const int me = personAt(m_user);
-    const auto* photo = me >= 0 && m_people[(size_t)me].pic ? m_people[(size_t)me].pic.get() : m_avatar.get();
-    if (photo && photo->valid()) r.drawTextureRounded(photo, face, 27.f, kWhite.withAlpha(a));
-    else icon(r, "friends", mid.x, 30.f, 32.f, white);
+    r.drawCircle(mid, 44.f, nxui::Color(0.02f, 0.34f, 0.77f, a), 48);
+    r.drawCircle(mid, 41.f, nxui::Color(0.04f, 0.68f, 0.95f, a), 48);
+    r.drawCircle({mid.x, 24.f}, 31.f, nxui::Color(0.18f, 0.92f, 1.f, 0.48f * a), 40);
+    r.drawRoundedRect({21.f, 32.f, 42.f, 19.f}, nxui::Color(0.f, 0.33f, 0.59f, a), 9.f);
+    r.drawRoundedRect({22.f, 30.f, 40.f, 18.f}, nxui::Color(0.88f, 1.f, 1.f, a), 9.f);
+    r.drawCircle({mid.x, 17.f}, 12.f, nxui::Color(0.f, 0.39f, 0.72f, a), 32);
+    r.drawCircle({mid.x, 16.f}, 10.5f, white, 32);
     if (m_orbGloss) r.drawTexture(m_orbGloss.get(), ball, kWhite.withAlpha(0.8f * a));
     if (m_zone == Zone::Top && m_startAt == 0)
         r.drawRoundedRectOutline({ball.x - 3.f, ball.y - 3.f, 94.f, 94.f}, nxui::Color(0.55f, 0.9f, 1.f, a), 47.f, 3.f);
@@ -791,7 +783,6 @@ void CardsActivity::pebbleNavigate(int move, bool up, bool down, bool a, bool b)
             m_zone = Zone::Cards;
             m_audio.play("navigation");
         } else if (a) {
-            if (m_settings.rumble) m_rumble.tap();
             openUserPage();
         }
         return;
@@ -850,8 +841,7 @@ bool CardsActivity::pebbleTouch(float x, float y) {
         goStart(1);
         return true;
     }
-    if (classicBar() && x > 1192.f && y < 62.f) { // the user bubble
-        if (m_settings.rumble) m_rumble.tap();
+    if (classicBar() && x < 88.f && y < 62.f) { // the user bubble
         openUserPage();
         return true;
     }
@@ -958,36 +948,24 @@ void CardsActivity::syncPebbleCard(const char* id, const char* title, const char
 
 // Grey suede, made once: soft mottling, short brushed streaks and a fine nap.
 void CardsActivity::makeSuede() {
-    constexpr int w = 896, h = 512;
-    auto hash = [](int x, int y, int seed) {
-        std::uint32_t v = static_cast<std::uint32_t>(x) * 374761393u + static_cast<std::uint32_t>(y) * 668265263u
-                          + static_cast<std::uint32_t>(seed) * 2246822519u;
-        v = (v ^ (v >> 13)) * 1274126177u;
-        return static_cast<float>((v ^ (v >> 16)) & 0xFFFFu) / 65535.f - 0.5f;
+    // Decode once. Preserve the grain and normalize its brightness for the existing tint.
+    static constexpr unsigned char source[] = {
+#include "PebbleSuede.inc"
     };
-    auto noise = [&](float x, float y, int seed) {
-        const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
-        float fx = x - ix, fy = y - iy;
-        fx = fx * fx * (3.f - 2.f * fx);
-        fy = fy * fy * (3.f - 2.f * fy);
-        const float top = hash(ix, iy, seed) + (hash(ix + 1, iy, seed) - hash(ix, iy, seed)) * fx;
-        const float low = hash(ix, iy + 1, seed) + (hash(ix + 1, iy + 1, seed) - hash(ix, iy + 1, seed)) * fx;
-        return top + (low - top) * fy;
-    };
-    std::vector<std::uint8_t> px(w * h * 4);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const float fx = static_cast<float>(x), fy = static_cast<float>(y);
-            const float streak = noise((fx + fy * 0.6f) / 11.f, (fy - fx * 0.35f) / 3.5f, 3);
-            const float v = 0.8f + 0.16f * noise(fx / 90.f, fy / 70.f, 1) + 0.08f * noise(fx / 24.f, fy / 20.f, 2)
-                            + 0.12f * streak + 0.1f * noise(fx / 1.6f, fy / 1.6f, 4) + 0.07f * hash(x, y, 5);
-            const auto c = static_cast<std::uint8_t>(std::clamp(v, 0.f, 1.f) * 255.f);
-            const size_t at = static_cast<size_t>(y * w + x) * 4;
-            px[at] = px[at + 1] = px[at + 2] = c;
-            px[at + 3] = 255;
-        }
+    int w = 0, h = 0;
+    const std::unique_ptr<std::uint8_t, void (*)(void*)> data(WebPDecodeRGBA(source, sizeof(source), &w, &h), WebPFree);
+    if (!data) return;
+    auto* px = data.get();
+    const int bytes = w * h * 4;
+    int total = 0;
+    for (int i = 0; i < bytes; i += 4) total += (px[i] + 2 * px[i + 1] + px[i + 2]) / 4;
+    const int offset = 204 - total / (w * h);
+    for (int i = 0; i < bytes; i += 4) {
+        const int gray = (px[i] + 2 * px[i + 1] + px[i + 2]) / 4;
+        px[i] = px[i + 1] = px[i + 2] = static_cast<std::uint8_t>(std::clamp(gray + offset, 0, 255));
+    }
     auto tex = std::make_unique<nxui::Texture>();
-    if (tex->loadFromPixels(app().gpu(), app().renderer(), px.data(), w, h)) m_suede = std::move(tex);
+    if (tex->loadFromPixels(app().gpu(), app().renderer(), px, w, h)) m_suede = std::move(tex);
 }
 
 // Your colour, or the game card's (lifted a little if it's very dark).

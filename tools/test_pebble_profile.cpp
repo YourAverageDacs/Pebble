@@ -25,11 +25,11 @@ int main() {
     Data d = Data::parse("");
     d.accent = "FF8800";
     assert(d.togglePin("time") && d.togglePin("kart") && d.togglePin("mario") && !d.togglePin("poke") && d.togglePin("kart"));
-    d.stickers.push_back({3, 100, 200, 80});
     d.keepBest(v);
     d.keepBest(std::vector<int>(tracks().size(), 0));
-    Data e = Data::parse(d.save());
-    assert(e.accent == "FF8800" && e.pins.size() == 2 && e.stickers.size() == 1 && e.stickers[0].size == 80 && e.best == d.best && e.best[0] == 66);
+    Data e = Data::parse(d.save() + "sticker=3,100,200,80\n");
+    assert(e.save() == d.save());
+    assert(e.accent == "FF8800" && e.pins.size() == 2 && e.best == d.best && e.best[0] == 66);
     assert(Data::parse("accent=zz\nsticker=junk\nbest=nope:5\n").accent.empty());
     assert(store("/tmp/pp.txt", e) && load("/tmp/pp.txt").save() == e.save());
     assert(std::rename("/tmp/pp.txt", "/tmp/pp.txt.bak") == 0);

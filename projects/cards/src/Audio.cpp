@@ -277,6 +277,15 @@ void Audio::opened() {
         for (const char* name : {"navigation", "activation", "confirm", "launch_game", "show_modal", "hide_modal",
                                  "tab_transition", "toggle_on", "toggle_off"})
             l.sounds.emplace_back(name, readAll(std::string(kSounds) + "/sfx/" + name + ".wav"));
+        // Short mono WAVs, decoded with the other UI sounds off the input path.
+        static const unsigned char suede[] = {
+#include "PeelSuede.inc"
+        };
+        static const unsigned char plastic[] = {
+#include "PeelPlastic.inc"
+        };
+        l.sounds.emplace_back("p:peel_suede", std::vector<unsigned char>(suede, suede + sizeof(suede)));
+        l.sounds.emplace_back("p:peel_plastic", std::vector<unsigned char>(plastic, plastic + sizeof(plastic)));
         for (const char* name : pebblesfx::kNames) { // Pebble's: the card's own, else made here
             std::vector<unsigned char> own = readAll(std::string("sdmc:/switch/CardsNX/sounds/pebble/") + name + ".wav");
             l.sounds.emplace_back(std::string("p:") + name, own.empty() ? pebblesfx::make(name) : std::move(own));

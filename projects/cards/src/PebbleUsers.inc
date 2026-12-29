@@ -9,6 +9,13 @@ constexpr size_t kMaxImports = 40;
 constexpr const char* kUserTabs[4] = {"Me", "Achievements", "Customization", "Settings"};
 constexpr std::uint32_t kProfileAccents[] = {0x45B8FF, 0xFF5C8A, 0x35D07F, 0xFFB02E, 0xB57BFF, 0xFF4B3E, 0x3FE0D0, 0xFFFFFF};
 
+constexpr const char* kAccentNames[] = {"Sky blue", "Rose", "Mint", "Amber", "Lavender", "Coral", "Turquoise", "Pearl"};
+std::string profileHex(int i) {
+    char hex[8];
+    std::snprintf(hex, sizeof(hex), "%06X", kProfileAccents[i]);
+    return hex;
+}
+
 nxui::Color rgb(std::uint32_t c, float a = 1.f) {
     return nxui::Color(((c >> 16) & 255) / 255.f, ((c >> 8) & 255) / 255.f, (c & 255) / 255.f, a);
 }
@@ -155,87 +162,6 @@ void rewardBorder(nxui::Renderer& r, nxui::Vec2 c, float rad, const profile::Rew
         }
 }
 
-// ---- stickers (drawn here, so they're Pebble's own)
-void stickerShape(nxui::Renderer& r, int kind, nxui::Vec2 c, float s, const nxui::Color& col, const nxui::Color& detail) {
-    auto p = [&](float x, float y) { return nxui::Vec2{c.x + x * s, c.y + y * s}; };
-    auto dot = [&](float x, float y, float rad, const nxui::Color& k) { r.drawCircle(p(x, y), rad * s, k, 24); };
-    auto tri = [&](float x0, float y0, float x1, float y1, float x2, float y2) { r.drawTriangle(p(x0, y0), p(x1, y1), p(x2, y2), col); };
-    switch (kind) {
-    case 0: // star
-        for (int i = 0; i < 10; ++i) {
-            const float g0 = -1.5708f + 0.62832f * i, g1 = g0 + 0.62832f, a0 = i % 2 ? 0.22f : 0.5f, a1 = i % 2 ? 0.5f : 0.22f;
-            tri(0, 0, std::cos(g0) * a0, std::sin(g0) * a0, std::cos(g1) * a1, std::sin(g1) * a1);
-        }
-        break;
-    case 1: // heart
-        dot(-0.2f, -0.13f, 0.25f, col);
-        dot(0.2f, -0.13f, 0.25f, col);
-        tri(-0.43f, -0.03f, 0.43f, -0.03f, 0.f, 0.45f);
-        tri(-0.3f, -0.2f, 0.3f, -0.2f, 0.f, 0.3f);
-        break;
-    case 2: // pebble
-        dot(0, 0, 0.45f, col);
-        dot(-0.13f, -0.19f, 0.13f, detail);
-        break;
-    case 3: // crown
-        tri(-0.45f, 0.25f, -0.45f, -0.3f, -0.1f, 0.25f);
-        tri(-0.28f, 0.25f, 0.f, -0.42f, 0.28f, 0.25f);
-        tri(0.1f, 0.25f, 0.45f, -0.3f, 0.45f, 0.25f);
-        r.drawRect({p(-0.45f, 0.2f).x, p(-0.45f, 0.2f).y, 0.9f * s, 0.18f * s}, col);
-        break;
-    case 4: // bolt
-        tri(0.14f, -0.5f, -0.3f, 0.08f, 0.06f, 0.08f);
-        tri(-0.14f, 0.5f, 0.3f, -0.08f, -0.06f, -0.08f);
-        break;
-    case 5: // note
-        dot(-0.14f, 0.27f, 0.2f, col);
-        r.drawRect({p(0.f, -0.45f).x, p(0.f, -0.45f).y, 0.1f * s, 0.73f * s}, col);
-        tri(0.08f, -0.45f, 0.38f, -0.18f, 0.08f, -0.18f);
-        break;
-    case 6: // moon
-        for (int i = 0; i < 16; ++i) {
-            auto outer = [&](int k) { const float g = 0.7f + 4.9f * k / 16.f; return p(std::cos(g) * 0.45f, std::sin(g) * 0.45f); };
-            auto inner = [&](int k) {
-                const float u = k / 16.f, g = 0.7f + 4.9f * u, deep = 0.45f - 0.24f * std::sin(3.14159f * u);
-                return p(std::cos(g) * deep, std::sin(g) * deep);
-            };
-            r.drawTriangle(outer(i), outer(i + 1), inner(i + 1), col);
-            r.drawTriangle(outer(i), inner(i + 1), inner(i), col);
-        }
-        break;
-    case 7: // flower
-        for (int i = 0; i < 5; ++i) {
-            const float g = -1.5708f + 1.25664f * i;
-            dot(std::cos(g) * 0.27f, std::sin(g) * 0.27f, 0.2f, col);
-        }
-        dot(0, 0, 0.15f, detail);
-        break;
-    case 8: // paw
-        dot(0, 0.17f, 0.25f, col);
-        dot(-0.31f, -0.08f, 0.12f, col);
-        dot(-0.12f, -0.29f, 0.13f, col);
-        dot(0.12f, -0.29f, 0.13f, col);
-        dot(0.31f, -0.08f, 0.12f, col);
-        break;
-    default: // controller
-        r.drawRoundedRect({p(-0.5f, -0.24f).x, p(-0.5f, -0.24f).y, s, 0.5f * s}, col, 0.22f * s);
-        r.drawRect({p(-0.34f, -0.03f).x, p(-0.34f, -0.03f).y, 0.22f * s, 0.08f * s}, detail);
-        r.drawRect({p(-0.27f, -0.1f).x, p(-0.27f, -0.1f).y, 0.08f * s, 0.22f * s}, detail);
-        dot(0.2f, 0.07f, 0.065f, detail);
-        dot(0.33f, -0.06f, 0.065f, detail);
-        break;
-    }
-}
-void drawSticker(nxui::Renderer& r, const profile::Sticker& st, float a) {
-    static constexpr std::uint32_t kColours[profile::kStickerKinds] = {0xFFD23F, 0xFF4D7A, 0x35B7FF, 0xFFB02E, 0xFFE14A,
-                                                                       0xB57BFF, 0xFFF1A8, 0xFF8FC7, 0xC98A5B, 0x35D07F};
-    const nxui::Vec2 c{static_cast<float>(st.x), static_cast<float>(st.y)};
-    const float s = static_cast<float>(st.size);
-    stickerShape(r, st.kind, {c.x, c.y + 3.f}, s * 1.16f, nxui::Color(0.f, 0.f, 0.05f, 0.25f * a), nxui::Color(0.f, 0.f, 0.f, 0.f));
-    stickerShape(r, st.kind, c, s * 1.14f, nxui::Color(1.f, 1.f, 1.f, a), nxui::Color(1.f, 1.f, 1.f, a));
-    stickerShape(r, st.kind, c, s, rgb(kColours[std::clamp(st.kind, 0, profile::kStickerKinds - 1)], a), nxui::Color(1.f, 1.f, 1.f, a));
-}
-
 std::string countedTime(std::uint64_t seconds) {
     const std::uint64_t h = seconds / 3600, m = seconds / 60 % 60;
     return h ? std::to_string(h) + "h " + std::to_string(m) + "m" : std::to_string(m) + "m";
@@ -366,9 +292,11 @@ void CardsActivity::selectPerson(int i) {
     if (i < 0 || i >= static_cast<int>(m_people.size())) return;
     if (!sameUser(m_people[(size_t)i].uid, m_user)) setUser(m_people[(size_t)i].uid);
     m_selectOpen = false;
+    if (m_startAt) goStart(0);
+    m_startPos = 0.f;
     m_zone = Zone::Cards;
     m_audio.play("activation");
-    if (m_settings.rumble) m_rumble.tap();
+    enterHome(m_settings.unlockAnim);
 }
 
 void CardsActivity::updateSelect(float dt) {
@@ -408,7 +336,20 @@ void CardsActivity::drawSelect(nxui::Renderer& r) {
     m_selectIn = std::min(1.f, m_selectIn + 0.05f);
     const float a = easeOut(m_selectIn), t = m_settings.motion ? m_decoTime : 0.f;
     r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.01f, 0.04f, 0.14f, a));
-    rewardBack(r, {0.f, 0.f, 1280.f, 720.f}, {"", "", "", 2, 0, 0x2397F0, 0x03124A, true}, t, a);
+    drawPebbleSky(r, true);
+    r.drawGradientRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.01f, 0.04f, 0.28f, 0.22f),
+                       nxui::Color(0.f, 0.15f, 0.45f, 0.38f));
+    // A second band of light moves behind the row of accounts.
+    const float phase = m_settings.bgMotion ? t * 0.35f : 0.f;
+    for (int band = 0; band < 3; ++band) {
+        nxui::Vec2 last{};
+        for (int i = 0; i <= 64; ++i) {
+            const float x = i * 20.f;
+            const nxui::Vec2 at{x, 448.f + 55.f * std::sin(phase + x * 0.004f + band * 0.26f) + band * 9.f};
+            if (i) r.drawLine(last, at, nxui::Color(0.64f, 0.96f, 1.f, 0.16f * a), 1.5f + band);
+            last = at;
+        }
+    }
     textMid(r, m_fPill, m_clock, 1236.f - measured(m_fPill, m_clock).x, 36.f, kWhite.withAlpha(a));
     const std::string head = "Who's playing?";
     textMid(r, m_fTitle, head, 640.f - measured(m_fTitle, head).x * 0.5f, 132.f, kWhite.withAlpha(a));
@@ -452,7 +393,6 @@ void CardsActivity::openUserPage() {
     m_userTab = 0;
     m_userRow = 0;
     m_picker = 0;
-    m_placing = false;
     m_userIn = m_settings.motion ? 0.f : 1.f;
     m_audio.play("show_modal");
 }
@@ -653,43 +593,26 @@ void CardsActivity::userLookRow(int row, int dir) {
         }
         break;
     case 2: {
+        constexpr int n = static_cast<int>(std::size(kProfileAccents));
         if (!dir) {
-            askText("Accent colour", "Six characters, such as 45B8FF", p.data.accent, 7, [this](const std::string& text) {
-                std::string hex;
-                for (char c : text)
-                    if (std::isxdigit(static_cast<unsigned char>(c))) hex += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                const int i = personAt(m_user);
-                if (hex.size() != 6) say("A HEX code has six characters: 0 to 9 and A to F.");
-                else if (i >= 0) m_people[(size_t)i].data.accent = hex, savePerson(m_people[(size_t)i]);
-            });
+            std::vector<MenuItem> choices;
+            for (int i = 0; i < n; ++i)
+                choices.push_back(action(kAccentNames[i], [this, i]() {
+                    const int current = personAt(m_user);
+                    if (current < 0) return;
+                    auto& person = m_people[(size_t)current];
+                    person.data.accent = profileHex(i);
+                    savePerson(person);
+                }));
+            openMenu("Accent colour", std::move(choices));
             return;
         }
-        constexpr int n = static_cast<int>(std::size(kProfileAccents));
         int at = 0;
-        for (int i = 0; i < n; ++i) {
-            char hex[8];
-            std::snprintf(hex, sizeof(hex), "%06X", kProfileAccents[i]);
-            if (p.data.accent == hex) at = i;
-        }
-        char hex[8];
-        std::snprintf(hex, sizeof(hex), "%06X", kProfileAccents[(at + dir + n) % n]);
-        p.data.accent = hex;
+        for (int i = 0; i < n; ++i) if (p.data.accent == profileHex(i)) at = i;
+        p.data.accent = profileHex((at + dir + n) % n);
         savePerson(p);
         break;
     }
-    case 3:
-        if (dir) {
-            m_stickerKind = (m_stickerKind + dir + profile::kStickerKinds) % profile::kStickerKinds;
-        } else if (p.data.stickers.size() >= profile::kMaxStickers) {
-            say("The page is full of stickers. Remove one first.");
-        } else {
-            m_placing = true;
-            m_stickerPos = {640.f, 360.f};
-        }
-        break;
-    case 4:
-        if (!dir && !p.data.stickers.empty()) p.data.stickers.pop_back(), savePerson(p);
-        break;
     default:
         if (!dir) choosePhoto();
         break;
@@ -712,25 +635,6 @@ void CardsActivity::updateUserPage(float dt) {
     if (in.isDown(B::DUp) || in.isDown(B::LStickU) || in.isDown(B::RStickU)) dy = -1;
     if (in.isDown(B::DDown) || in.isDown(B::LStickD) || in.isDown(B::RStickD)) dy = 1;
 
-    if (m_placing) { // the sticker follows the d-pad or a stick
-        const float step = 420.f * dt;
-        if (in.isHeld(B::DLeft) || in.isHeld(B::LStickL)) m_stickerPos.x -= step;
-        if (in.isHeld(B::DRight) || in.isHeld(B::LStickR)) m_stickerPos.x += step;
-        if (in.isHeld(B::DUp) || in.isHeld(B::LStickU)) m_stickerPos.y -= step;
-        if (in.isHeld(B::DDown) || in.isHeld(B::LStickD)) m_stickerPos.y += step;
-        m_stickerPos = {std::clamp(m_stickerPos.x, 0.f, 1280.f), std::clamp(m_stickerPos.y, 0.f, 720.f)};
-        if (in.isDown(B::L)) m_stickerSize = std::max(32, m_stickerSize - 16);
-        if (in.isDown(B::R)) m_stickerSize = std::min(160, m_stickerSize + 16);
-        if (aDown) {
-            p.data.stickers.push_back({m_stickerKind, static_cast<int>(m_stickerPos.x), static_cast<int>(m_stickerPos.y), m_stickerSize});
-            savePerson(p);
-            m_placing = false;
-            m_audio.play("activation");
-        } else if (bDown) {
-            m_placing = false;
-        }
-        return;
-    }
     if (m_picker) {
         const auto& list = rewardList(p, m_picker == 1);
         const int count = static_cast<int>(list.size());
@@ -761,7 +665,7 @@ void CardsActivity::updateUserPage(float dt) {
         m_audio.play("navigation");
         return;
     }
-    const int rows = m_userTab == 0 ? 1 : m_userTab == 1 ? static_cast<int>(profile::tracks().size()) : m_userTab == 2 ? 6 : 5;
+    const int rows = m_userTab == 0 ? 1 : m_userTab == 1 ? static_cast<int>(profile::tracks().size()) : m_userTab == 2 ? 4 : 5;
     // Up / down repeat while held (the achievements are a long list).
     const bool held = in.isHeld(B::DUp) || in.isHeld(B::LStickU) || in.isHeld(B::DDown) || in.isHeld(B::LStickD);
     if (dy) m_repeat = 0.32f;
@@ -814,10 +718,6 @@ bool CardsActivity::userTouch() {
     const int me = personAt(m_user);
     if (me < 0) return true;
     Person& p = m_people[(size_t)me];
-    if (m_placing) {
-        m_stickerPos = {x, y};
-        return true;
-    }
     if (m_picker) {
         const auto& list = rewardList(p, m_picker == 1);
         const int first = std::max(0, m_pickerAt / 4 - 1);
@@ -852,11 +752,11 @@ bool CardsActivity::userTouch() {
                 else say("Three achievements are pinned already. Unpin one first.");
             }
     if (m_userTab >= 2)
-        for (int i = 0; i < (m_userTab == 2 ? 6 : 5); ++i)
+        for (int i = 0; i < (m_userTab == 2 ? 4 : 5); ++i)
             if (userRowRect(i).contains(x, y)) {
                 m_userRow = i;
                 if (m_userTab == 3) userSettingsRow(i);
-                else userLookRow(i, i >= 2 && i <= 3 && x < 640.f ? -1 : 0); // (left half: the one before)
+                else userLookRow(i, 0);
             }
     return true;
 }
@@ -866,7 +766,12 @@ void CardsActivity::drawMedal(nxui::Renderer& r, nxui::Vec2 c, float rad, int ti
     const std::uint32_t tone = tier < 0 ? 0x3A4658 : kTone[tier];
     r.drawCircle(c, rad, rgb(tone, a), 32);
     r.drawCircle(c, rad * 0.74f, nxui::Color(0.f, 0.f, 0.05f, 0.3f * a), 32);
-    stickerShape(r, 0, c, rad * 1.15f, tier < 0 ? nxui::Color(1.f, 1.f, 1.f, 0.25f * a) : nxui::Color(1.f, 1.f, 1.f, a), kWhite);
+    const auto star = [&](int i) {
+        const float angle = -1.5708f + 0.62832f * i, size = rad * (i % 2 ? 0.253f : 0.575f);
+        return nxui::Vec2{c.x + size * std::cos(angle), c.y + size * std::sin(angle)};
+    };
+    for (int i = 0; i < 10; ++i)
+        r.drawTriangle(c, star(i), star(i + 1), kWhite.withAlpha((tier < 0 ? 0.25f : 1.f) * a));
 }
 
 void CardsActivity::drawUserPage(nxui::Renderer& r) {
@@ -984,9 +889,9 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
         r.popClipRect();
     } else { // ---- Customization and Settings
         const bool look = m_userTab == 2;
-        const char* const kLook[] = {"Background", "Profile border", "Accent colour", "Add a sticker", "Remove last sticker", "Profile photo"};
+        const char* const kLook[] = {"Background", "Profile border", "Accent colour", "Profile photo"};
         const char* const kSet[] = {"Log out", "Add a user", "Delete a user", "Reset customizations", "Import backgrounds"};
-        for (int i = 0; i < (look ? 6 : 5); ++i) {
+        for (int i = 0; i < (look ? 4 : 5); ++i) {
             const nxui::Rect b = userRowRect(i);
             glass(r, b, 18.f, a);
             if (i == m_userRow) r.drawRoundedRectOutline(b, userAccent(a), 18.f, 3.f);
@@ -998,9 +903,11 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
                 for (const auto& w : rewardList(p, true))
                     if (w.id == p.data.background) value = w.name;
             } else if (look && i == 1) value = border.name;
-            else if (look && i == 2) value = p.data.accent.empty() ? std::string("Pebble Blue") : "#" + p.data.accent;
-            else if (look && i == 3) value = "<  " + std::string(profile::kStickerNames[m_stickerKind]) + "  >";
-            else if (look && i == 4) value = std::to_string(p.data.stickers.size()) + " placed";
+            else if (look && i == 2) {
+                value = p.data.accent.empty() ? kAccentNames[0] : "Custom";
+                for (int j = 0; j < static_cast<int>(std::size(kProfileAccents)); ++j)
+                    if (p.data.accent == profileHex(j)) value = kAccentNames[j];
+            }
             if (value.empty()) continue;
             value = fit(m_fBody, value, 380.f);
             const float right = b.x + b.width - (i == 2 ? 72.f : 26.f);
@@ -1009,7 +916,6 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
         }
     }
 
-    for (const profile::Sticker& s : p.data.stickers) drawSticker(r, s, a);
 
     if (m_picker) { // the rewards, four to a row
         const auto& list = rewardList(p, m_picker == 1);
@@ -1035,9 +941,6 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
             if (i == m_pickerAt) r.drawRoundedRectOutline({b.x - 4.f, b.y - 4.f, b.width + 8.f, b.height + 8.f}, userAccent(a), 16.f, 4.f);
         }
         drawHints(r, 1240.f, 694.f, {{"A", "Use it"}, {"B", "Back"}}, a);
-    } else if (m_placing) {
-        drawSticker(r, {m_stickerKind, static_cast<int>(m_stickerPos.x), static_cast<int>(m_stickerPos.y), m_stickerSize}, a);
-        drawHints(r, 1240.f, 694.f, {{"L", "Smaller"}, {"R", "Bigger"}, {"A", "Stick"}, {"B", "Cancel"}}, a);
     } else {
         drawHints(r, 1240.f, 694.f, {{"A", m_userTab == 1 ? "Pin" : "Select"}, {"B", "Back"}}, a);
     }

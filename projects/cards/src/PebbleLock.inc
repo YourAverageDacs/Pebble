@@ -6,7 +6,6 @@ namespace {
 const nxui::Rect kPage{36.f, 28.f, 1208.f, 664.f};
 constexpr float kPageRadius = 26.f;
 constexpr float kPi = 3.14159265f;
-constexpr float kRevealFor = 0.9f; // HOME's parts appearing, all done by then
 const nxui::Vec2 kRestPull{-128.f, 104.f}; // from the page's corner to where its tip lies
 
 nxui::Vec2 unit(const nxui::Vec2& v) {
@@ -40,7 +39,7 @@ void peelReset(PebblePeel& p, const nxui::Rect& page, bool open, const nxui::Vec
     p = PebblePeel{};
     p.rest = p.pull = rest;
     p.q = open ? 1.f : 0.f;
-    p.open = open;
+    p.open = p.sounded = open;
     if (open) {
         const nxui::Vec2 dir = unit(p.rest);
         const float full = fullPull(page, dir);
@@ -54,6 +53,7 @@ template <class In>
 bool peelFinger(PebblePeel& p, const nxui::Rect& page, In& in, float dt, bool canGrab) {
     const float right = page.x + page.width, top = page.y;
     if (canGrab && in.touchDown()) { // grab it, wherever it is (also on its way off or back)
+        p.sounded = false;
         p.drag = true;
         p.open = false;
         p.finger = {in.touchX(), in.touchY()};
@@ -338,7 +338,7 @@ void CardsActivity::readLockEdge(const std::uint8_t* rgba, int w, int h) {
 
 void CardsActivity::resetPeel(bool open) {
     peelReset(m_lockPeel, lockPage(m_settings.lockBorder), open);
-    m_revealAt = -100.f;
+    m_returnAt = -100.f;
 }
 
 // The page follows the finger. Let go far enough (or with a flick) and it
@@ -353,7 +353,7 @@ bool CardsActivity::pebbleLockGate(float dt) {
     if (password && m_lockPeel.open && m_lockPeel.q >= 1.f) return false; // the password's turn
     const nxui::Rect page = lockPage(m_settings.lockBorder);
     if (m_lockIn > 0.25f) {
-        if (peelFinger(m_lockPeel, page, in, dt, true)) m_audio.play("peel");
+        peelFinger(m_lockPeel, page, in, dt, true);
         if (!m_lockPeel.open) {
             bool pressed = false;
             for (B b : {B::A, B::B, B::X, B::Y, B::L, B::R, B::ZL, B::ZR, B::Plus, B::Minus,
@@ -363,10 +363,10 @@ bool CardsActivity::pebbleLockGate(float dt) {
                 m_lockPeel.open = true;
                 m_lockPeel.drag = false;
                 m_lockPeel.fling = 300.f;
-                m_audio.play("peel");
             }
         }
     }
+    soundPeel(m_lockPeel, true);
     peelSettle(m_lockPeel, page, dt, m_settings.motion);
     if (m_settings.rumble && (m_lockPeel.drag || m_lockPeel.open) && m_lockPeel.q < 1.f) m_rumble.peel(m_lockPeel.q, dt);
     if (!password && m_lockPeel.open && m_lockPeel.q >= 1.f && m_unlockT < 0.f) beginUnlock();
@@ -484,74 +484,10 @@ void CardsActivity::drawPebbleLock(nxui::Renderer& r) {
     if (m_lockIn < 1.f) r.drawRect({0.f, 0.f, 1280.f, 720.f}, nxui::Color(0.f, 0.f, 0.f, 1.f - easeOut(m_lockIn)));
 }
 
-// ---------------------------------------------------------------- HOME appearing
-
-bool CardsActivity::pebbleRevealing() const {
-    return pebble() && m_settings.motion && m_time - m_revealAt >= 0.f && m_time - m_revealAt < kRevealFor;
-}
-
-// One bubble (slot 0..13 of its screen) on its way in: moves and sizes `card`.
-void CardsActivity::pebbleReveal(int slot, nxui::Rect& card, float& alpha) const {
-    const float since = (m_time - m_revealAt) * 1.45f;
-    const nxui::Vec2 spot = pebbleSpot(slot);
-    const float column = clamp01((spot.x - (g_classicGrid ? 150.f : 228.f)) / (g_classicGrid ? 980.f : 824.f)); // left 0 .. right 1
-    nxui::Vec2 mid{card.x + card.width * 0.5f, card.y + card.height * 0.5f};
-    float w = card.width, h = card.height;
-    switch (m_settings.unlockAnim) {
-    case 5: { // Classic: out of the dark, each from its own depth into place
-        const float u = clamp01((since - 0.16f - 0.14f * pebbleSeed(slot, 8.3f)) / 0.85f);
-        const float rest = 1.f - u, k = 1.f - rest * rest * rest * rest;
-        const float from = pebbleSeed(slot, 6.7f) < 0.3f ? 0.55f : 1.6f + 1.3f * pebbleSeed(slot, 9.1f);
-        const float depth = from + (1.f - from) * k;
-        mid = {640.f + (mid.x - 640.f) * depth, 394.f + (mid.y - 394.f) * depth};
-        w *= depth;
-        h *= depth;
-        alpha = clamp01((since - 0.16f) * 4.f);
-        break;
-    }
-    case 1: { // Rain drop: they fall in, column by column, and bounce
-        const float u = clamp01((since - 0.3f * column - 0.12f * pebbleSeed(slot, 2.1f)) / 0.75f);
-        const float fall = u < 0.6f ? 1.f - (u / 0.6f) * (u / 0.6f) : -0.09f * std::sin((u - 0.6f) / 0.4f * kPi);
-        mid.y -= 620.f * fall;
-        const float splat = u > 0.6f ? 0.16f * std::sin((u - 0.6f) / 0.4f * kPi * 2.f) * (1.f - u) * 2.f : 0.f;
-        w *= 1.f + splat;
-        h *= 1.f - splat;
-        alpha = clamp01(u * 5.f);
-        break;
-    }
-    case 2: { // Float up: like bubbles from below
-        const float u = clamp01((since - 0.35f * pebbleSeed(slot, 3.3f)) / 0.85f);
-        mid.y += 560.f * (1.f - easeOutBack(u));
-        mid.x += 34.f * (1.f - u) * std::sin(u * 9.f + 6.28318f * pebbleSeed(slot, 1.7f));
-        alpha = clamp01(u * 3.f);
-        break;
-    }
-    case 3: { // Burst: out of the middle of the screen
-        const float u = clamp01((since - 0.02f * static_cast<float>(slot - rowStart(rowOf(slot)))) / 0.7f);
-        const float k = easeOutBack(u);
-        mid = {640.f + (mid.x - 640.f) * k, 394.f + (mid.y - 394.f) * k};
-        const float size = 0.15f + 0.85f * easeOut(u);
-        w *= size;
-        h *= size;
-        alpha = clamp01(u * 3.f);
-        break;
-    }
-    case 4: { // Flip: each turns to face you, left to right
-        const float u = clamp01((since - 0.45f * column - 0.04f * static_cast<float>(rowOf(slot) == 1)) / 0.6f);
-        w *= std::abs(std::sin(kPi * 0.5f * easeOutBack(u)));
-        h *= 1.f + 0.12f * std::sin(kPi * u);
-        alpha = u > 0.f ? clamp01(u * 4.f) : 0.f;
-        break;
-    }
-    default: { // Bubble pop: one after another
-        const float u = clamp01((since - 0.045f * static_cast<float>(slot)) / 0.5f);
-        const float size = std::max(0.f, easeOutBack(u));
-        const float wob = 0.14f * std::sin(u * kPi * 3.f) * (1.f - u);
-        w *= size * (1.f + wob);
-        h *= size * (1.f - wob);
-        alpha = clamp01(u * 4.f);
-        break;
-    }
-    }
-    card = {mid.x - w * 0.5f, mid.y - h * 0.5f, w, h};
+// One sound per gesture, including partial pulls and button-driven peels.
+void CardsActivity::soundPeel(PebblePeel& peel, bool lock) {
+    if (peel.sounded || !(peel.open || (peel.drag && peel.q > 0.018f))) return;
+    peel.sounded = true;
+    const int kind = lock ? m_settings.lockPeelSound : (m_settings.startArt ? 1 : 0);
+    if (kind != 2) m_audio.play(kind ? "peel_plastic" : "peel_suede");
 }

@@ -4246,7 +4246,7 @@ bool CardsActivity::updateLock(float dt) {
         if (m_unlockT >= 1.f) {
             m_locked = false;
             m_unlockT = -1.f;
-            if (pebble() && m_settings.motion) m_revealAt = m_time; // HOME's parts appear
+            if (pebble() && !m_selectOpen) enterHome(m_settings.unlockAnim);
             if (pebble()) m_audio.play("unlock");
         }
         return true;
@@ -4885,7 +4885,6 @@ void CardsActivity::handleHome() {
     if (m_userOpen) {
         m_userOpen = false;
         m_picker = 0;
-        m_placing = false;
         closePopup();
         m_audio.play("hide_modal");
         return;
@@ -8910,9 +8909,8 @@ void CardsActivity::buildSettings() {
         peb.rows.push_back(toggle("Rumble", [this]() { return m_settings.rumble; },
             [this, save]() {
                 m_settings.rumble = !m_settings.rumble;
-                if (m_settings.rumble) m_rumble.tap();
                 save();
-            }, "A tap on the controllers when opening, a low hum while peeling"));
+            }, "Gentle vibration while peeling pages and the lock screen"));
         peb.rows.push_back(choice("Frame rate", [this]() { return std::string(m_settings.frameRate == 30 ? "30 fps" : "60 fps"); },
             [this, save](int) { m_settings.frameRate = m_settings.frameRate == 30 ? 60 : 30; save(); },
             "60: smoothest. 30: easier on the battery"));
@@ -8951,10 +8949,15 @@ void CardsActivity::buildSettings() {
                                 "Pebble bar on the start page. Off: outlined icons on the wallpaper"));
         peb.rows.push_back(head("Lock screen"));
         peb.rows.push_back(choice("Unlock animation", [this]() {
-                static const char* const kNames[] = {"Bubble pop", "Rain drop", "Float up", "Burst", "Flip", "Classic"};
+                static const char* const kNames[] = {"Random", "Drop", "Rise", "Fly in", "Swirl", "Pop"};
                 return std::string(kNames[std::clamp(m_settings.unlockAnim, 0, 5)]);
             }, [this, save](int d) { m_settings.unlockAnim = (m_settings.unlockAnim + d + 6) % 6; save(); },
-            "How HOME appears once the lock screen opens"));
+            "How HOME appears after unlocking or choosing a user"));
+        peb.rows.push_back(choice("Lock screen peel sound", [this]() {
+                static const char* const kSounds[] = {"Suede", "Plastic", "Off"};
+                return std::string(kSounds[m_settings.lockPeelSound]);
+            }, [this, save](int d) { m_settings.lockPeelSound = (m_settings.lockPeelSound + d + 3) % 3; save(); },
+            "Sound when peeling the lock screen"));
         peb.rows.push_back(choice("Border", [this]() {
                 static const char* const kNames[] = {"Dark", "Blend with picture", "Stretch picture"};
                 return std::string(kNames[std::clamp(m_settings.lockBorder, 0, 2)]);
@@ -11244,7 +11247,6 @@ bool CardsActivity::handleTouch() {
             float t = 0.f;
             if (!cardRect(i, card, t) || !card.contains(x, y)) continue;
             m_zone = Zone::Cards;
-            if (pebble() && i != sel() && m_settings.rumble) m_rumble.tap();
             if (i == sel()) {
                 press(1, i);
                 if (pebble()) pebblePress();

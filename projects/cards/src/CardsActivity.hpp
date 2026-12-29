@@ -56,6 +56,7 @@ namespace cards {
 struct PebblePeel {
     float q = 0.f;                           // 0: a corner lifted, 1: peeled off
     bool open = false, drag = false;         // on its way off; a finger has it
+    bool sounded = false;
     bool grabbed = false;                    // the finger took it by the corner
     nxui::Vec2 pull{-128.f, 104.f}, vel{0.f, 0.f}; // corner to tip, and how it moves
     nxui::Vec2 grab{0.f, 0.f}, finger{0.f, 0.f};
@@ -707,19 +708,18 @@ private:
     bool pebbleLive() const;
     bool pebbleMoving() const;
     void updatePebble(float dt);
-    void drawPebbleSky(nxui::Renderer& r);
+    void drawPebbleSky(nxui::Renderer& r, bool stock = false);
     std::unique_ptr<nxui::Texture> m_pebbleWall; // the stock picture
     // Pebble's lock screen: a picture whose corner peels away to the wallpaper.
     PebblePeel m_lockPeel;
     std::vector<nxui::Color> m_lockEdge;         // the lock picture's colours round its edge (the blended border)
-    float m_revealAt = -100.f;                   // when HOME's parts started to appear
     bool m_peelFonts = false;
     nxui::Font m_fPeelTime, m_fPeelDate;
     void resetPeel(bool open);
     bool pebbleLockGate(float dt); // true: the peel has the input
     void drawPebbleLock(nxui::Renderer& r);
-    bool pebbleRevealing() const;
-    void pebbleReveal(int slot, nxui::Rect& card, float& alpha) const;
+    void enterHome(int animation);
+    void soundPeel(PebblePeel& peel, bool lock);
     // Each pebble is a little body on springs: where it has been knocked to, and
     // how far its face is turned (yaw: left/right, pitch: up/down).
     struct PebbleBody { float x = 0.f, y = 0.f, vx = 0.f, vy = 0.f, yaw = 0.f, pitch = 0.f, spinYaw = 0.f, spinPitch = 0.f; };
@@ -773,10 +773,9 @@ private:
     std::vector<Person> m_people;
     std::map<std::string, std::vector<profile::GameStat>> m_playOf; // by user
     std::future<std::vector<std::pair<std::string, std::vector<profile::GameStat>>>> m_peopleJob;
-    bool m_selectOpen = false, m_userOpen = false, m_placing = false;
-    int m_selectAt = 0, m_userTab = 0, m_userRow = 0, m_picker = 0, m_pickerAt = 0, m_stickerKind = 0, m_stickerSize = 80;
+    bool m_selectOpen = false, m_userOpen = false;
+    int m_selectAt = 0, m_userTab = 0, m_userRow = 0, m_picker = 0, m_pickerAt = 0;
     float m_selectIn = 0.f, m_selectScroll = 0.f, m_userIn = 0.f, m_userScroll = 0.f;
-    nxui::Vec2 m_stickerPos{640.f, 360.f};
     std::unique_ptr<nxui::Texture> m_userBg;
     std::string m_userBgFor;
     std::uint64_t m_userArtId = 0;

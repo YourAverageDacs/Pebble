@@ -108,6 +108,13 @@ void CardsActivity::goStart(int to) {
     m_audio.play("tab_transition");
 }
 
+void CardsActivity::enterHome(int animation) {
+    if (!m_settings.motion) return;
+    m_returnAt = m_time;
+    m_returnKind = animation ? animation : 1 + (m_returnKind + static_cast<int>(armGetSystemTick() % 4)) % 5;
+    m_bodies.clear();
+}
+
 // Peeled away: off the Recents Tab, and the next one takes its place.
 void CardsActivity::startForget(const std::string& key) {
     auto& list = m_settings.recents;
@@ -120,13 +127,7 @@ void CardsActivity::startForget(const std::string& key) {
     if (!m_startAt) {
         m_startPos = 0.f;
         startHomeAgain();
-        if (!count) { // the last one: HOME comes back to life
-            m_returnAt = m_time;
-            // Random: any of the five, never the same one twice running.
-            m_returnKind = m_settings.returnAnim ? m_settings.returnAnim
-                : 1 + (m_returnKind + static_cast<int>(armGetSystemTick() % 4)) % 5;
-            m_bodies.clear();
-        }
+        if (!count) enterHome(m_settings.returnAnim);
     } else { // it slides in from the side it was waiting on
         m_startPos = static_cast<float>(m_startAt) + (was > count ? 1.f : -1.f);
         if (!m_settings.motion) m_startPos = static_cast<float>(m_startAt);
@@ -215,6 +216,7 @@ void CardsActivity::updateStartScreens(float dt) {
     if (!m_sideDrag && std::abs(target - m_startPos) < 0.001f) m_startPos = target;
     if (!m_startAt) return;
     if (!m_leaving && !m_locked) startFocus();
+    soundPeel(m_startPeel, false);
     peelSettle(m_startPeel, kStartPage, dt, m_settings.motion);
     if (m_settings.rumble && (m_startPeel.drag || m_startPeel.open) && m_startPeel.q < 1.f) m_rumble.peel(m_startPeel.q, dt);
     if (m_startPeel.open && m_startPeel.q >= 1.f && m_menu.empty() && !m_optOpen && !m_leaving) startPeeled();
@@ -229,7 +231,7 @@ void CardsActivity::updateStartInput(float dt) {
     const bool atCorner = in.touchDown() && in.touchY() >= kStartPage.y
                           && std::hypot(in.touchX() - tipX, in.touchY() - tipY) < 230.f
                           && !kStartGear.contains(in.touchX(), in.touchY()) && !kStartCard.contains(in.touchX(), in.touchY());
-    if (peelFinger(m_startPeel, kStartPage, in, dt, atCorner)) m_audio.play("peel");
+    peelFinger(m_startPeel, kStartPage, in, dt, atCorner);
     // Anywhere else, the screens follow the finger sideways.
     if (in.isTouching() && !m_startPeel.drag && !m_startPeel.open) {
         const float dx = in.touchDeltaX();
@@ -246,8 +248,7 @@ void CardsActivity::updateStartInput(float dt) {
         }
         if (std::abs(dx) < 24.f && std::abs(dy) < 24.f) {
             const float first = 640.f - kDotStep * static_cast<float>(count) * 0.5f; // the home icon
-            if (classicBar() && x > 1192.f && y < 62.f) { // the user bubble
-                if (m_settings.rumble) m_rumble.tap();
+            if (classicBar() && x < 88.f && y < 62.f) { // the user bubble
                 openUserPage();
             } else if (y < 50.f) {
                 if (x > first - 24.f && x < first + kDotStep * (count + 0.5f))
@@ -277,7 +278,6 @@ void CardsActivity::updateStartInput(float dt) {
         m_startPeel.open = true;
         m_startPeel.drag = false;
         m_startPeel.fling = 600.f;
-        m_audio.play("activation");
     }
     if (in.isDown(B::Plus)) openOptions();
     if (in.isDown(B::X)) askClose();
@@ -290,7 +290,6 @@ void CardsActivity::updateStartInput(float dt) {
 void CardsActivity::pebblePress() {
     const Game* g = current();
     if (!g) return;
-    if (m_settings.rumble) m_rumble.tap();
     if (!g->action.empty()) { // (CardsNX's own cards open straight away)
         play();
         return;
@@ -317,7 +316,6 @@ void CardsActivity::pebblePress() {
 void CardsActivity::startLaunch() {
     const Game* g = current();
     if (!g) return;
-    if (m_settings.rumble) m_rumble.tap();
     if (m_settings.recentsTab) {
         startRemember(Game(*g));
         m_startAt = 1;
