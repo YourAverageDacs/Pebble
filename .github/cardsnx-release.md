@@ -41,7 +41,7 @@ With the Pebble style, **Settings > Pebble Settings** holds everything Pebble's:
 
 **Quick Tabs**, in the same place, turns L and R on or off and picks the Quick Settings theme (**Default** or **Aero**).
 
-The **Classic** status bar holds only the home and recents indicator, categories, music and settings. Notifications open with **-**.
+The **Classic** status bar holds only the home and recents indicator, the clock and the battery. With it, open Settings with **Up** from the top row, or **+**; change categories with **ZL / ZR**; notifications open with **-**.
 
 Styles are now **Default** and **Pebble**.
 

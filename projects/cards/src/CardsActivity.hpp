@@ -725,6 +725,7 @@ private:
     float m_bodyScreenPos = 0.f, m_bodyScrollVel = 0.f;
     float m_returnAt = -10.f;                    // the last page was peeled: the pebbles come back to HOME
     static constexpr float kReturnFor = 1.3f;
+    int m_returnKind = 1;                        // 1 drop, 2 rise, 3 fly in, 4 swirl, 5 pop
     bool pebbleReturning() const { return m_settings.motion && m_time >= m_returnAt && m_time - m_returnAt < kReturnFor; }
     float pebbleReturnDelay(int index) const;
     void updatePebbleBodies(float dt);
@@ -732,7 +733,7 @@ private:
     bool pebbleRect(int index, nxui::Rect& card, float& chosen, float* fade = nullptr);
     void drawPebbles(nxui::Renderer& r);
     // 3D pebbles: a picture wrapped on a ball under one glass shine, with a cursor ring.
-    std::unique_ptr<nxui::Texture> m_orbGloss, m_orbShadow, m_orbRing;
+    std::unique_ptr<nxui::Texture> m_orbGloss, m_orbRing;
     void makeOrbTextures();
     void drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& mid, float rx, float ry, const nxui::Vec2& tilt,
                  float light, float a);
@@ -746,7 +747,8 @@ private:
     std::array<int, 2> pebbleTabs() const;
     void drawPebbleTop(nxui::Renderer& r, float a);
     bool classicBar() const { return pebble() && m_settings.classicBar; }
-    void drawClassicBar(nxui::Renderer& r, float a, bool home, int count, int at);
+    void drawClassicBattery(nxui::Renderer& r, const nxui::Rect& b, float a);
+    void drawClassicBar(nxui::Renderer& r, float a, int count, int at);
     void preloadStartArt();
     bool m_sheetRebuild = false;                 // Style changed: the tabs are made again
     void pebbleNavigate(int move, bool up, bool down, bool a, bool b);
