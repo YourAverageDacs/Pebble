@@ -125,6 +125,8 @@ jobs:
 
       - name: Test the achievement pack reader
         run: |
+          g++ -std=c++20 -I projects/cards/src tools/test_pebble_profile.cpp -o /tmp/profile_test
+          /tmp/profile_test
           g++ -std=c++20 -I projects/common/include tools/test_achievement_packs.cpp -o /tmp/packs_test
           /tmp/packs_test
 

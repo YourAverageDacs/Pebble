@@ -301,6 +301,8 @@ void CardsActivity::takePeople() {
         for (const auto& g : p.games) p.seconds += g.seconds;
         const std::vector<int> before = p.data.best;
         p.data.keepBest(profile::values(p.games));
+        p.backgrounds.clear();
+        p.borders.clear();
         if (p.data.best != before) savePerson(p);
     }
 }
@@ -319,7 +321,7 @@ void CardsActivity::updatePeople() {
     std::vector<std::pair<std::uint64_t, std::string>> games;
     for (const Game& g : m_pages[kGames])
         if (g.path.empty() && g.action.empty() && !g.homebrew) games.push_back({g.id, g.name});
-    if (games.empty()) return; // (no list yet: asked again next frame)
+    if (games.empty()) return; // The library may still be loading.
     std::atomic<bool>* const stop = &m_jobsStop;
     m_peopleJob = std::async(std::launch::async, [missing, games, stop]() {
         offScreenCore();
@@ -446,6 +448,7 @@ void CardsActivity::openUserPage() {
     }
     if (me < 0) setUser(m_people.front().uid);
     m_userOpen = true;
+    m_userScroll = 0.f;
     m_userTab = 0;
     m_userRow = 0;
     m_picker = 0;
@@ -454,8 +457,10 @@ void CardsActivity::openUserPage() {
     m_audio.play("show_modal");
 }
 
-std::vector<profile::Reward> CardsActivity::rewardList(const Person& p, bool background) const {
-    std::vector<profile::Reward> out = profile::rewards(background, p.data.best);
+const std::vector<profile::Reward>& CardsActivity::rewardList(const Person& p, bool background) const {
+    auto& out = background ? p.backgrounds : p.borders;
+    if (!out.empty()) return out;
+    out = profile::rewards(background, p.data.best);
     if (!background) return out;
     // Art of your own installed games, once that game's track is Silver.
     const auto& tracks = profile::tracks();
@@ -475,9 +480,10 @@ std::vector<profile::Reward> CardsActivity::rewardList(const Person& p, bool bac
 
 profile::Reward CardsActivity::worn(const Person& p, bool background) const {
     const std::string& id = background ? p.data.background : p.data.border;
-    for (const profile::Reward& w : profile::rewards(background, p.data.best))
+    const auto& list = rewardList(p, background);
+    for (const profile::Reward& w : list)
         if (w.id == id && w.unlocked) return w;
-    return profile::rewards(background, p.data.best).front();
+    return list.front();
 }
 
 // The background picture, when it's one (an imported picture or a game's art).
@@ -553,6 +559,7 @@ void CardsActivity::importPictures() {
         if (std::filesystem::exists(to, e)) continue;
         if (std::filesystem::copy_file(it->path(), to, e)) ++got, ++have;
     }
+    if (got) for (Person& person : m_people) person.backgrounds.clear();
     say(got ? trf("{n} pictures imported.", {std::to_string(got)})
             : std::string("Nothing new. Put .jpg or .png files in /PebblesNX/backgrounds on the SD card."));
 }
@@ -576,7 +583,10 @@ void CardsActivity::askDeleteUser() {
                         say(error);
                         return;
                     }
-                    std::remove(profilePath(uid).c_str());
+                    const auto path = profilePath(uid);
+                    std::remove(path.c_str());
+                    std::remove((path + ".bak").c_str());
+                    std::remove((path + ".tmp").c_str());
                     m_playOf.erase(uidText(uid));
                     say(trf("{user} was removed.", {name}));
                     if (sameUser(uid, m_user)) {
@@ -636,7 +646,7 @@ void CardsActivity::userLookRow(int row, int dir) {
         m_picker = row + 1;
         m_pickerAt = 0;
         {
-            const auto list = rewardList(p, row == 0);
+            const auto& list = rewardList(p, row == 0);
             const std::string& id = row == 0 ? p.data.background : p.data.border;
             for (size_t i = 0; i < list.size(); ++i)
                 if (list[i].id == id) m_pickerAt = static_cast<int>(i);
@@ -722,7 +732,7 @@ void CardsActivity::updateUserPage(float dt) {
         return;
     }
     if (m_picker) {
-        const auto list = rewardList(p, m_picker == 1);
+        const auto& list = rewardList(p, m_picker == 1);
         const int count = static_cast<int>(list.size());
         const int to = std::clamp(m_pickerAt + dx + dy * 4, 0, count - 1);
         if (to != m_pickerAt) m_pickerAt = to, m_audio.play("navigation");
@@ -809,7 +819,7 @@ bool CardsActivity::userTouch() {
         return true;
     }
     if (m_picker) {
-        const auto list = rewardList(p, m_picker == 1);
+        const auto& list = rewardList(p, m_picker == 1);
         const int first = std::max(0, m_pickerAt / 4 - 1);
         for (int i = first * 4; i < std::min(static_cast<int>(list.size()), first * 4 + 12); ++i)
             if (tileRect(i, first).contains(x, y)) {
@@ -1002,7 +1012,7 @@ void CardsActivity::drawUserPage(nxui::Renderer& r) {
     for (const profile::Sticker& s : p.data.stickers) drawSticker(r, s, a);
 
     if (m_picker) { // the rewards, four to a row
-        const auto list = rewardList(p, m_picker == 1);
+        const auto& list = rewardList(p, m_picker == 1);
         const int first = std::max(0, m_pickerAt / 4 - 1);
         r.drawRect(screen, nxui::Color(0.f, 0.02f, 0.07f, 0.88f * a));
         textMid(r, m_fTitle, m_picker == 1 ? "Background" : "Profile border", 84.f, 58.f, white);

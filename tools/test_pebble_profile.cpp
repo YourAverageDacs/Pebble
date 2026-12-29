@@ -32,5 +32,16 @@ int main() {
     assert(e.accent == "FF8800" && e.pins.size() == 2 && e.stickers.size() == 1 && e.stickers[0].size == 80 && e.best == d.best && e.best[0] == 66);
     assert(Data::parse("accent=zz\nsticker=junk\nbest=nope:5\n").accent.empty());
     assert(store("/tmp/pp.txt", e) && load("/tmp/pp.txt").save() == e.save());
+    assert(std::rename("/tmp/pp.txt", "/tmp/pp.txt.bak") == 0);
+    assert(load("/tmp/pp.txt").save() == e.save());
+    std::remove("/tmp/pp.txt.bak");
+    for (int tier = 0; tier < kTiers; ++tier) {
+        assert(rankOf(kRankAt[tier]) == tier);
+        if (tier) assert(rankOf(kRankAt[tier] - 1) == tier - 1);
+        for (const auto& track : tracks()) {
+            assert(tierOf(track, track.at[tier]) == tier);
+            assert(tierOf(track, track.at[tier] - 1) == tier - 1);
+        }
+    }
     std::cout << "points " << points(e.best) << " OK\n";
 }

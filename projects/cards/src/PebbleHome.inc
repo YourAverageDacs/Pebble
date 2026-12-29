@@ -7,10 +7,11 @@ namespace {
 
 constexpr float kPebbleSize = 134.f;
 constexpr float kDotStep = 26.f;           // between the open-screen dots
-constexpr float kPebbleScreenStep = 560.f; // how far one screenful scrolls
+
 
 // Pebble Settings > Grid Layout: false "Pebble" (rows of 5, 4, 5), true "Classic" (3, 4, 3, larger).
 bool g_classicGrid = false;
+float screenStride() { return g_classicGrid ? 630.f : 560.f; } // keep the Classic row spacing across pages
 int perScreen() { return g_classicGrid ? 10 : 14; } // (14: kPebbleScreen)
 int rowLength(int row) { return g_classicGrid ? (row == 1 ? 4 : 3) : (row == 1 ? 4 : 5); }
 int rowStart(int row) { return row == 0 ? 0 : row == 1 ? rowLength(0) : rowLength(0) + rowLength(1); }
@@ -187,7 +188,7 @@ void CardsActivity::updatePebbleBodies(float dt) {
     const float step = std::min(dt, 0.05f);
 
     // The screen's change of speed is what throws them (inertia).
-    const float raw = std::clamp(-(m_screenPos - m_bodyScreenPos) * kPebbleScreenStep / std::max(step, 0.008f), -3200.f, 3200.f);
+    const float raw = std::clamp(-(m_screenPos - m_bodyScreenPos) * screenStride() / std::max(step, 0.008f), -3200.f, 3200.f);
     const float vel = m_bodyScrollVel + (raw - m_bodyScrollVel) * std::min(1.f, step * 20.f);
     const float jolt = vel - m_bodyScrollVel;
     m_bodyScreenPos = m_screenPos;
@@ -488,7 +489,7 @@ bool CardsActivity::pebbleRect(int index, nxui::Rect& card, float& chosen, float
         away = static_cast<float>(screen) - pos;
     }
     if (std::abs(away) >= 1.1f) return false;
-    mid.y += away * kPebbleScreenStep;
+    mid.y += away * screenStride();
     const float shown = clamp01((mid.y - (g_classicGrid ? 70.f : 150.f)) / 65.f) * clamp01((720.f - mid.y) / 90.f);
     if (shown <= 0.01f) return false;
     if (fade) *fade = shown;
@@ -769,7 +770,9 @@ void CardsActivity::drawClassicBar(nxui::Renderer& r, float a, int count, int at
     r.drawCircle({mid.x, mid.y + 3.f}, 45.f, nxui::Color(0.f, 0.02f, 0.08f, 0.45f * a), 48);
     r.drawCircle(mid, 44.f, nxui::Color(0.25f, 0.47f, 0.74f, a), 48);
     const nxui::Rect face{mid.x - 27.f, 3.f, 54.f, 54.f};
-    if (m_avatar && m_avatar->valid()) r.drawTextureRounded(m_avatar.get(), face, 27.f, kWhite.withAlpha(a));
+    const int me = personAt(m_user);
+    const auto* photo = me >= 0 && m_people[(size_t)me].pic ? m_people[(size_t)me].pic.get() : m_avatar.get();
+    if (photo && photo->valid()) r.drawTextureRounded(photo, face, 27.f, kWhite.withAlpha(a));
     else icon(r, "friends", mid.x, 30.f, 32.f, white);
     if (m_orbGloss) r.drawTexture(m_orbGloss.get(), ball, kWhite.withAlpha(0.8f * a));
     if (m_zone == Zone::Top && m_startAt == 0)
@@ -884,7 +887,7 @@ void CardsActivity::pebbleDrag(float dy, bool released) {
     if (games().empty()) return;
     const int last = (static_cast<int>(games().size()) - 1) / perScreen();
     if (!released) {
-        m_screenPos = std::clamp(static_cast<float>(m_screen) - dy / kPebbleScreenStep, -0.25f, static_cast<float>(last) + 0.25f);
+        m_screenPos = std::clamp(static_cast<float>(m_screen) - dy / screenStride(), -0.25f, static_cast<float>(last) + 0.25f);
         return;
     }
     const int to = std::clamp(m_screen + (dy < -60.f ? 1 : dy > 60.f ? -1 : 0), 0, last);

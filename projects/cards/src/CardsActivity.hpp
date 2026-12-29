@@ -764,6 +764,8 @@ private:
         std::vector<std::uint8_t> icon; // the account's picture (JPEG)
         std::unique_ptr<nxui::Texture> pic;
         profile::Data data;
+        // Rebuild only after a stats refresh, import or account reload.
+        mutable std::vector<profile::Reward> backgrounds, borders;
         std::vector<profile::GameStat> games;
         std::uint64_t seconds = 0;
         bool counted = false;
@@ -793,7 +795,7 @@ private:
     void updateUserPage(float dt);
     void drawUserPage(nxui::Renderer& r);
     bool userTouch();
-    std::vector<profile::Reward> rewardList(const Person& p, bool background) const;
+    const std::vector<profile::Reward>& rewardList(const Person& p, bool background) const;
     profile::Reward worn(const Person& p, bool background) const;
     const nxui::Texture* userPicture(const std::string& id);
     nxui::Color userAccent(float a) const;

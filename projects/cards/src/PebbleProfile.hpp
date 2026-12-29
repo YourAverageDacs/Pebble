@@ -262,6 +262,7 @@ struct Data {
 inline Data load(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
     std::ostringstream text;
+    if (!in) in.open(path + ".bak", std::ios::binary);
     if (in) text << in.rdbuf();
     return Data::parse(text.str());
 }
@@ -271,10 +272,24 @@ inline bool store(const std::string& path, const Data& d) {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         if (!out) return false;
         out << d.save();
+        out.close();
         if (!out.good()) return false;
     }
-    std::remove(path.c_str()); // (the SD card's rename won't replace a file)
-    return std::rename(tmp.c_str(), path.c_str()) == 0;
+    // FAT cannot replace an existing file with rename. Keep a recoverable
+    // copy until the new profile has been successfully installed.
+    if (std::rename(tmp.c_str(), path.c_str()) == 0) return true;
+    const std::string backup = path + ".bak";
+    std::ifstream current(path, std::ios::binary);
+    if (!current) return false;
+    current.close();
+    std::remove(backup.c_str());
+    if (std::rename(path.c_str(), backup.c_str()) != 0) return false;
+    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+        std::rename(backup.c_str(), path.c_str());
+        return false;
+    }
+    std::remove(backup.c_str());
+    return true;
 }
 
 } // namespace cards::profile
