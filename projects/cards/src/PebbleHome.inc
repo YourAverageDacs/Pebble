@@ -265,10 +265,10 @@ void CardsActivity::drawPebbleSky(nxui::Renderer& r) {
 
 // ---------------------------------------------------------------- the bubbles
 
-// The shine and the cursor ring, made once.
+// The shine, the shadow and the cursor ring, made once.
 void CardsActivity::makeOrbTextures() {
     constexpr int n = 192;
-    std::vector<std::uint8_t> gloss(n * n * 4), ring(n * n * 4);
+    std::vector<std::uint8_t> gloss(n * n * 4), shade(n * n * 4), ring(n * n * 4);
     auto step = [](float a, float b, float x) {
         const float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
         return t * t * (3.f - 2.f * t);
@@ -306,6 +306,8 @@ void CardsActivity::makeOrbTextures() {
             over(1.f, 1.f, 1.f, 0.85f * bell(std::sqrt(gx * gx + gy * gy)));
             over(1.f, 1.f, 1.f, 0.3f * bell((d - 0.965f) / 0.022f) * (0.5f + 0.5f * std::abs(y)));
             put(gloss, step(1.f, 1.f - 3.f / n, d));
+            over(0.f, 0.02f, 0.08f, 0.52f * step(1.f, 0.66f, d));
+            put(shade, 1.f);
             over(0.05f, 0.7f, 1.f, 0.85f * bell((d - 0.87f) / 0.085f));
             over(0.55f, 0.98f, 1.f, bell((d - 0.865f) / 0.032f));
             put(ring, step(1.f, 0.95f, d));
@@ -315,6 +317,7 @@ void CardsActivity::makeOrbTextures() {
         if (tex->loadFromPixels(app().gpu(), app().renderer(), px.data(), n, n)) to = std::move(tex);
     };
     load(m_orbGloss, gloss);
+    load(m_orbShadow, shade);
     load(m_orbRing, ring);
 }
 
@@ -339,6 +342,9 @@ void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& 
     }
     const float yaw = std::clamp(tilt.x, -0.6f, 0.6f), pitch = std::clamp(tilt.y, -0.55f, 0.55f);
     const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
+    // The soft shadow stays put under the pebble while it wobbles.
+    if (m_orbShadow) r.drawTexture(m_orbShadow.get(), {mid.x - rx * 1.14f, mid.y - ry * 1.14f + ry * 0.19f, rx * 2.28f, ry * 2.28f},
+                                   kWhite.withAlpha(a));
     // The square of the picture on the face (+ > Resize and crop applies).
     float u = 0.5f, v = 0.5f, hu = 0.f, hv = 0.f;
     if (tex) {
@@ -353,9 +359,10 @@ void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& 
     }
     // The mesh: rings on a dome. Fewer points for small ones, and while two
     // screenfuls are on the move (the renderer has a fixed room for points).
-    const bool busy = m_dragging || m_time - m_scrollAt < 0.8f;
-    const int around = rx > 100.f ? 48 : rx < 30.f ? 18 : busy ? 22 : 28;
-    const int rings = rx < 30.f ? 2 : busy && rx <= 100.f ? 2 : 3;
+    const bool returning = pebbleReturning();
+    const bool busy = returning || m_dragging || m_time - m_scrollAt < 0.8f;
+    const int around = rx > 100.f && !returning ? 48 : rx < 30.f ? 18 : busy ? 22 : 28;
+    const int rings = rx < 30.f ? 2 : busy && (returning || rx <= 100.f) ? 2 : 3;
     constexpr float kDome = 0.38f;
     struct Point { nxui::Vec2 p; float x, y, bulge, light; };
     auto point = [&](int ring, int k) {
@@ -378,6 +385,19 @@ void CardsActivity::drawOrb(nxui::Renderer& r, const Game& g, const nxui::Vec2& 
         return nxui::Color(clamp01(c.r * k * light), clamp01(c.g * k * light), clamp01(c.b * k * light), a);
     };
 
+    // Flipping only: the coin's edge. (No disc behind a pebble that is just wobbling.)
+    const float thin = 1.f - clamp01(rx / std::max(1.f, ry));
+    if (thin > 0.04f) {
+        const nxui::Vec2 back{mid.x + ry * 0.2f * std::sqrt(thin), mid.y};
+        for (int k = 0; k < around; ++k) {
+            const float t0 = 6.2831853f * static_cast<float>(k) / around, t1 = 6.2831853f * static_cast<float>(k + 1) / around;
+            const nxui::Vec2 p[3] = {back, {back.x + std::cos(t0) * rx * 0.99f, back.y + std::sin(t0) * ry * 0.99f},
+                                     {back.x + std::cos(t1) * rx * 0.99f, back.y + std::sin(t1) * ry * 0.99f}};
+            const nxui::Vec2 uv[3] = {};
+            const nxui::Color c[3] = {tone(seed, 0.5f), tone(seed, 0.32f), tone(seed, 0.32f)};
+            r.drawTriangleEx(nullptr, p, uv, c);
+        }
+    }
     // A solid body first: a see-through icon never shows the wallpaper through the ball.
     const Point top = point(0, 0);
     for (int k = 0; k < around; ++k) {
