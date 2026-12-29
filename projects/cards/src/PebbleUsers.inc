@@ -7,7 +7,7 @@ constexpr const char* kImportedDir = "sdmc:/config/CardsNX/users/backgrounds"; /
 constexpr const char* kImportFrom = "sdmc:/PebblesNX/backgrounds";             // where you put them
 constexpr size_t kMaxImports = 40;
 constexpr const char* kUserTabs[4] = {"Me", "Achievements", "Customization", "Settings"};
-constexpr std::uint32_t kAccents[] = {0x45B8FF, 0xFF5C8A, 0x35D07F, 0xFFB02E, 0xB57BFF, 0xFF4B3E, 0x3FE0D0, 0xFFFFFF};
+constexpr std::uint32_t kProfileAccents[] = {0x45B8FF, 0xFF5C8A, 0x35D07F, 0xFFB02E, 0xB57BFF, 0xFF4B3E, 0x3FE0D0, 0xFFFFFF};
 
 nxui::Color rgb(std::uint32_t c, float a = 1.f) {
     return nxui::Color(((c >> 16) & 255) / 255.f, ((c >> 8) & 255) / 255.f, (c & 255) / 255.f, a);
@@ -315,10 +315,11 @@ void CardsActivity::updatePeople() {
     std::vector<AccountUidLike> missing;
     for (const Person& p : m_people)
         if (!p.counted && !m_playOf.count(uidText(p.uid))) missing.push_back(p.uid);
+    if (missing.empty() || m_leaving) return;
     std::vector<std::pair<std::uint64_t, std::string>> games;
     for (const Game& g : m_pages[kGames])
         if (g.path.empty() && g.action.empty() && !g.homebrew) games.push_back({g.id, g.name});
-    if (missing.empty() || games.empty() || m_leaving) return; // (no list yet: asked again next frame)
+    if (games.empty()) return; // (no list yet: asked again next frame)
     std::atomic<bool>* const stop = &m_jobsStop;
     m_peopleJob = std::async(std::launch::async, [missing, games, stop]() {
         offScreenCore();
@@ -334,6 +335,7 @@ void CardsActivity::updatePeople() {
                     const auto t = totals.find(id);
                     if (t != totals.end()) s.seconds = t->second.seconds, s.launches = t->second.launches;
                 } else {
+                    if (stop->load()) break;
                     PlayStatistics st; // (not perUser: everyone's, which isn't this user's)
                     if (playStatistics(id, who, st) && st.perUser) s.seconds = st.seconds, s.launches = st.launches;
                 }
@@ -514,7 +516,7 @@ const nxui::Texture* CardsActivity::userPicture(const std::string& id) {
 
 nxui::Color CardsActivity::userAccent(float a) const {
     const int me = personAt(m_user);
-    if (me < 0 || m_people[(size_t)me].data.accent.empty()) return rgb(kAccents[0], a);
+    if (me < 0 || m_people[(size_t)me].data.accent.empty()) return rgb(kProfileAccents[0], a);
     return rgb(static_cast<std::uint32_t>(std::strtoul(m_people[(size_t)me].data.accent.c_str(), nullptr, 16)), a);
 }
 
@@ -652,15 +654,15 @@ void CardsActivity::userLookRow(int row, int dir) {
             });
             return;
         }
-        constexpr int n = static_cast<int>(std::size(kAccents));
+        constexpr int n = static_cast<int>(std::size(kProfileAccents));
         int at = 0;
         for (int i = 0; i < n; ++i) {
             char hex[8];
-            std::snprintf(hex, sizeof(hex), "%06X", kAccents[i]);
+            std::snprintf(hex, sizeof(hex), "%06X", kProfileAccents[i]);
             if (p.data.accent == hex) at = i;
         }
         char hex[8];
-        std::snprintf(hex, sizeof(hex), "%06X", kAccents[(at + dir + n) % n]);
+        std::snprintf(hex, sizeof(hex), "%06X", kProfileAccents[(at + dir + n) % n]);
         p.data.accent = hex;
         savePerson(p);
         break;

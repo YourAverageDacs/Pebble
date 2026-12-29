@@ -921,7 +921,7 @@ void CardsActivity::syncMusicCard() {
 void CardsActivity::syncPebbleCard(const char* id, const char* title, const char* about, bool want) {
     auto& page = m_pages[kNintendo];
     if (page.empty()) return; // (not read yet)
-    const auto it = std::find_if(page.begin(), page.end(), [](const Game& g) { return g.action == id; });
+    const auto it = std::find_if(page.begin(), page.end(), [id](const Game& g) { return g.action == id; });
     if (want && std::string(id) == "music") { // Settings is only there now: that page can't stay hidden
         auto& hidden = m_settings.hiddenPages;
         const auto gone = std::remove(hidden.begin(), hidden.end(), static_cast<int>(kNintendo));
